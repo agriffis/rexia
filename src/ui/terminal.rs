@@ -14,10 +14,11 @@ use crate::rex::{
 use crate::settings::{PaddingFill, SelectionColor};
 use gpui::RenderImage;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, FocusHandle, Focusable, Font, FontStyle, FontWeight, Hsla,
-    KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, ScrollDelta, ScrollEvent, SharedString, StrikethroughStyle, TextAlign, TextRun,
-    UnderlineStyle, Window, canvas, div, fill, font, point, prelude::*, px, size,
+    App, Bounds, ClipboardItem, Context, Corners, FocusHandle, Focusable, Font, FontStyle,
+    FontWeight, Hsla, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, StrikethroughStyle,
+    TextAlign, TextRun, UnderlineStyle, Window, canvas, div, fill, font, point, prelude::*, px,
+    size,
 };
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
@@ -186,6 +187,26 @@ fn outside(area: Bounds<Pixels>, cut: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
     .into_iter()
     .filter(|b| b.size.width > px(0.) && b.size.height > px(0.))
     .collect()
+}
+
+/// The radii `area` needs to follow the pane's rounded corners: only the corners it
+/// shares with `bounds` are rounded.
+fn shared_corners(
+    area: Bounds<Pixels>,
+    bounds: Bounds<Pixels>,
+    radii: Corners<Pixels>,
+) -> Corners<Pixels> {
+    let left = area.left() <= bounds.left();
+    let right = area.right() >= bounds.right();
+    let top = area.top() <= bounds.top();
+    let bottom = area.bottom() >= bounds.bottom();
+    let when = |shared: bool, radius: Pixels| if shared { radius } else { px(0.) };
+    Corners {
+        top_left: when(top && left, radii.top_left),
+        top_right: when(top && right, radii.top_right),
+        bottom_right: when(bottom && right, radii.bottom_right),
+        bottom_left: when(bottom && left, radii.bottom_left),
+    }
 }
 
 /// A disjoint background plane. Explicit cells follow below-background images;
@@ -428,6 +449,8 @@ pub struct TerminalPane {
     textures: HashMap<(u32, u64, [u32; 4]), Arc<RenderImage>>,
     texture_dim: Option<u32>,
     background_opacity: f32,
+    /// The pane card's inner corner radii, which the background fills follow.
+    corners: Corners<Pixels>,
     dimmed: bool,
     host: HostHandle,
     pub session_id: String,
@@ -508,6 +531,13 @@ impl TerminalPane {
         }
     }
 
+    pub fn set_corners(&mut self, corners: Corners<Pixels>, cx: &mut Context<Self>) {
+        if self.corners != corners {
+            self.corners = corners;
+            cx.notify();
+        }
+    }
+
     pub fn new(
         host: HostHandle,
         session_id: String,
@@ -517,6 +547,7 @@ impl TerminalPane {
     ) -> Self {
         Self {
             background_opacity: 1.,
+            corners: Corners::default(),
             dimmed: false,
             texture_dim: None,
             host,
@@ -1656,6 +1687,7 @@ impl Render for TerminalPane {
             .as_ref()
             .map_or(color(theme.terminal.background), |f| color(f.bg));
         let opacity = self.background_opacity.clamp(0., 1.);
+        let corners = self.corners;
         let dimmed = self.dimmed;
         let dim = move |value| dim_color(value, background, dimmed);
         let entity = cx.entity();
@@ -1751,7 +1783,9 @@ impl Render for TerminalPane {
                     );
                 }
                 let Some(frame) = frame else {
-                    window.paint_quad(fill(bounds, background.opacity(opacity)));
+                    window.paint_quad(
+                        fill(bounds, background.opacity(opacity)).corner_radii(corners),
+                    );
                     return;
                 };
                 let shift = anchor_shift(anchor, bounds, padding, cell, Some(frame.rows));
@@ -1826,14 +1860,20 @@ impl Render for TerminalPane {
                     for &(area, rgb, explicit) in &backgrounds {
                         if !explicit {
                             let alpha = background_opacity(rgb, frame.bg, opacity);
-                            window.paint_quad(fill(area, dim(color(rgb)).opacity(alpha)));
+                            window.paint_quad(
+                                fill(area, dim(color(rgb)).opacity(alpha))
+                                    .corner_radii(shared_corners(area, bounds, corners)),
+                            );
                         }
                     }
                     paint_images(Layer::BelowBackground, window);
                     for &(area, rgb, explicit) in &backgrounds {
                         if explicit {
                             let alpha = background_opacity(rgb, frame.bg, opacity);
-                            window.paint_quad(fill(area, dim(color(rgb)).opacity(alpha)));
+                            window.paint_quad(
+                                fill(area, dim(color(rgb)).opacity(alpha))
+                                    .corner_radii(shared_corners(area, bounds, corners)),
+                            );
                         }
                     }
                     let mut rows = Vec::with_capacity(frame.lines.len());

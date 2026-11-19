@@ -2027,12 +2027,27 @@ impl Workspace {
                 (fade_header && !is_focused) || window_fade.is_some_and(|(header, _)| header);
             let faded_content =
                 (fade_content && !is_focused) || window_fade.is_some_and(|(_, content)| content);
+            let floating = pane.floating.clone();
             if let Some(terminal) = &terminal {
+                let corner = pane_inner_radius(theme, floating.is_some());
+                let top = if self.header_shown(&pane.block_id) {
+                    px(0.)
+                } else {
+                    corner
+                };
                 terminal.update(cx, |pane, cx| {
-                    pane.set_appearance(opacity, faded_content, cx)
+                    pane.set_appearance(opacity, faded_content, cx);
+                    pane.set_corners(
+                        gpui::Corners {
+                            top_left: top,
+                            top_right: top,
+                            bottom_right: corner,
+                            bottom_left: corner,
+                        },
+                        cx,
+                    );
                 });
             }
-            let floating = pane.floating.clone();
             let header_fill = self
                 .settings
                 .terminal
@@ -2526,6 +2541,7 @@ impl Workspace {
             surface
         };
         let background = div()
+            .rounded_t(pane_inner_radius(theme, floating.is_some()))
             .bg(surface.opacity(surface_opacity))
             .when(hover_only, |d| {
                 d.bg(theme.background.opacity(opacity))
@@ -2710,6 +2726,14 @@ impl Workspace {
         };
         handle.into_any_element()
     }
+}
+
+/// The radius inside a pane card's border. The card clips its children to a rectangle,
+/// so anything that fills the card to its edge rounds its own corners by this much.
+fn pane_inner_radius(theme: &Theme, floating: bool) -> Pixels {
+    let bordered = theme.card_borders || floating;
+    let inset = if bordered { theme.border_width } else { px(0.) };
+    (theme.radius() - inset).max(px(0.))
 }
 
 fn resize_pane(session: &str, divider: &view::Divider) -> (&'static str, Value) {
