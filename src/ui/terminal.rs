@@ -1695,6 +1695,7 @@ impl Render for TerminalPane {
         let font_size = px(self.font.pixels());
         let padding = self.padding;
         let status = model.as_ref().map(|m| m.status.clone());
+        let exit_code = model.as_ref().and_then(|m| m.exit_code);
         let selection = self.selection;
         let ansi = frame.as_ref().map(|f| f.ansi);
         let pick = |choice: SelectionColor, theme_color: u32| match choice {
@@ -2190,6 +2191,12 @@ impl Render for TerminalPane {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
             .child(grid)
+            // Copy mode's badge takes the same corner while it's on.
+            .children(
+                exit_code
+                    .filter(|_| copy_position.is_none())
+                    .map(|code| exited_badge(code, &theme)),
+            )
             .children(copy_position.map(|at| {
                 use copy_mode::SelectionKind;
                 let mode = match at.selection {
@@ -2228,6 +2235,37 @@ impl Render for TerminalPane {
                     .child(text)
             }))
     }
+}
+
+/// The corner badge on a pane whose program has exited, with its code when it failed.
+fn exited_badge(code: i64, theme: &Theme) -> impl IntoElement {
+    let (glyph, glyph_color, label) = if code == 0 {
+        ("circle-check", theme.text_muted, "Exited".to_owned())
+    } else {
+        ("alert-triangle", theme.error, format!("Exited · {code}"))
+    };
+    div()
+        .id("exited-badge")
+        .absolute()
+        .top(px(8.))
+        .right(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .py(px(4.))
+        .rounded_full()
+        .bg(theme.surface_high)
+        .text_color(theme.text_muted)
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .font_family(theme.ui_font.clone())
+        .child(
+            super::icons::icon(glyph)
+                .size(px(14.))
+                .text_color(glyph_color),
+        )
+        .child(label)
 }
 
 impl gpui::EntityInputHandler for TerminalPane {
