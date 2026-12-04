@@ -704,6 +704,8 @@ pub struct Settings {
     pub interface: InterfaceSettings,
     pub sidebar: SidebarSettings,
     pub terminal: TerminalSettings,
+    /// Themes the interface and terminal follow instead of Noctalia.
+    pub themes: crate::themes::ThemeChoice,
     pub notifications: NotificationSettings,
     /// The host and session shown last, restored at launch.
     pub last_host: Option<String>,
@@ -791,6 +793,7 @@ impl Default for Settings {
             interface: InterfaceSettings::default(),
             sidebar: SidebarSettings::default(),
             terminal: TerminalSettings::default(),
+            themes: Default::default(),
             notifications: NotificationSettings::default(),
             last_host: None,
             last_session: None,

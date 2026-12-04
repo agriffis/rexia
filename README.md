@@ -4,7 +4,8 @@ A native Linux client for [Rex](https://www.superlogical.com/rex), built on
 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and themed by
 [Noctalia](https://noctalia.dev). It attaches to Rex servers (API revisions 8–18,
 including Rex v0.1.0-preview.21) and follows Noctalia's palette, corner
-radius, borders, and fonts.
+radius, borders, and fonts. The interface and the terminal can each follow one of
+Ghostty's themes, or a Ghostty or iTerm theme you import, instead of Noctalia's colors.
 
 rexia is unofficial and isn't affiliated with Superlogical.
 

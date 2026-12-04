@@ -103,6 +103,7 @@ rustPlatform.buildRustPackage {
     cp assets/programs/README.md assets/programs/SOURCES.md assets/programs/catalog.json \
       $out/share/doc/rexia/program-icons/
     cp -r assets/programs/licenses $out/share/doc/rexia/program-icons/
+    install -Dm644 -t $out/share/doc/rexia/themes assets/themes/README.md assets/themes/LICENSE
     wrapProgram $out/bin/rexia \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}
   '';

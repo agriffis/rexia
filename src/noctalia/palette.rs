@@ -158,7 +158,7 @@ impl Palette {
     }
 
     /// Fill every role, deriving the ones a source leaves out from those it has.
-    fn from_roles(map: &HashMap<String, u32>, dark: bool) -> Self {
+    pub fn from_roles(map: &HashMap<String, u32>, dark: bool) -> Self {
         let get = |key: &str| map.get(key).copied();
         let surface = get("surface").unwrap_or(if dark { 0x121212 } else { 0xfafafa });
         let on_surface = get("on_surface").unwrap_or(if dark { 0xe2e2e2 } else { 0x1a1a1a });

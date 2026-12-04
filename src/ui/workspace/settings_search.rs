@@ -50,6 +50,7 @@ pub fn destination(link: &str) -> Result<(Section, Option<Entry>), String> {
     }
     let target = match parts[0] {
         "interface" => Section::Interface,
+        "themes" => Section::Themes,
         "terminal" => Section::Terminal,
         "shortcuts" => Section::Shortcuts,
         "notifications" => Section::Notifications,

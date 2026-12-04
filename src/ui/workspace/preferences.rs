@@ -28,6 +28,7 @@ use gpui::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Interface,
+    Themes,
     Terminal,
     Shortcuts,
     Notifications,
@@ -38,8 +39,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 8] = [
+    pub const ALL: [Section; 9] = [
         Section::Interface,
+        Section::Themes,
         Section::Terminal,
         Section::Shortcuts,
         Section::Notifications,
@@ -52,7 +54,7 @@ impl Section {
     /// The sidebar's groups below the server, in Rex's order.
     const GROUPS: &[&[Section]] = &[
         &[Section::Hosts],
-        &[Section::Interface],
+        &[Section::Interface, Section::Themes],
         &[
             Section::Terminal,
             Section::Shortcuts,
@@ -68,6 +70,7 @@ impl Section {
             Section::Server => 5,
             Section::Hosts => 4,
             Section::Interface => 6,
+            Section::Themes => 5,
             Section::Terminal => 2,
             Section::Shortcuts => 8,
             Section::Integrations => 13,
@@ -79,6 +82,7 @@ impl Section {
     pub(super) fn title(self) -> &'static str {
         match self {
             Section::Interface => "Interface",
+            Section::Themes => "Themes",
             Section::Terminal => "Terminal",
             Section::Shortcuts => "Shortcuts",
             Section::Notifications => "Notifications",
@@ -92,6 +96,7 @@ impl Section {
     fn icon(self) -> &'static str {
         match self {
             Section::Interface => "layout-sidebar",
+            Section::Themes => "palette",
             Section::Terminal => "terminal-2",
             Section::Shortcuts => "keyboard",
             Section::Notifications => "bell",
@@ -122,13 +127,17 @@ pub struct SettingsPage {
     pub(super) rex_source: Entity<TextInput>,
     /// Narrows the Shortcuts page as you type.
     pub(super) shortcut_filter: Entity<TextInput>,
+    /// Narrows the Themes page's strips as you type.
+    pub(super) theme_filter: Entity<TextInput>,
+    /// Every theme, read when the Themes page opens.
+    pub(super) themes: Vec<crate::themes::Theme>,
     pub(super) search: Entity<TextInput>,
     pub(super) setting_value: Entity<TextInput>,
     pub(super) setting_target: Option<String>,
     pub(super) setting_group: Option<String>,
     pub(super) setting_error: Option<String>,
     pub(super) search_selected: usize,
-    _subscriptions: [Subscription; 10],
+    _subscriptions: [Subscription; 11],
 }
 
 fn state_mut(settings: &mut Settings, state: ProgramState) -> &mut StateActivity {
@@ -435,6 +444,7 @@ impl Workspace {
         let origin = cx.new(|cx| TextInput::new("https://*.example.com", cx).compact());
         let rex_source = cx.new(|cx| TextInput::new("~/src/rex", cx).compact());
         let shortcut_filter = cx.new(|cx| TextInput::new("Filter actions and keys", cx).search());
+        let theme_filter = cx.new(|cx| TextInput::new("Search themes", cx).search());
         let search = cx.new(|cx| TextInput::new("Search settings", cx).search());
         let setting_value = cx.new(|cx| TextInput::new("Value", cx).compact());
         if let Some(location) = &self.settings.rex_location {
@@ -523,6 +533,15 @@ impl Workspace {
                     }
                 },
             ),
+            cx.subscribe_in(
+                &theme_filter,
+                window,
+                |_: &mut Workspace, _: &Entity<TextInput>, event: &InputEvent, _, cx| {
+                    if let InputEvent::Changed(_) = event {
+                        cx.notify();
+                    }
+                },
+            ),
         ];
         // Keys go to the page, not the terminal underneath.
         window.focus(&self.focus, cx);
@@ -539,6 +558,8 @@ impl Workspace {
             origin,
             rex_source,
             shortcut_filter,
+            theme_filter,
+            themes: Vec::new(),
             search,
             setting_value,
             setting_target: None,
@@ -585,6 +606,9 @@ impl Workspace {
         if section == Section::Developer {
             self.check_rex(cx);
         }
+        if section == Section::Themes {
+            self.reload_themes();
+        }
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return;
         };
@@ -593,6 +617,7 @@ impl Workspace {
             Section::Terminal => gpui::Focusable::focus_handle(page.font.read(cx), cx),
             Section::Hosts => gpui::Focusable::focus_handle(page.label.read(cx), cx),
             Section::Shortcuts => gpui::Focusable::focus_handle(page.shortcut_filter.read(cx), cx),
+            Section::Themes => gpui::Focusable::focus_handle(page.theme_filter.read(cx), cx),
             _ => self.focus.clone(),
         };
         window.focus(&handle, cx);
@@ -641,6 +666,8 @@ impl Workspace {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         crate::rex::ssh_agent::choose(self.settings.ssh_agent.clone());
+        let theme = Theme::get(cx).with_choice(&self.settings.themes);
+        self.apply_theme(theme, cx);
         super::apply_global_settings(&self.settings);
         self.font = super::terminal_font(&self.settings);
         if self
@@ -2651,6 +2678,7 @@ impl Workspace {
         } else {
             match page.section {
                 Section::Interface => self.interface_section(theme, cx),
+                Section::Themes => self.themes_section(page, theme, cx),
                 Section::Terminal => self.terminal_section(page, theme, cx),
                 Section::Notifications => self.notifications_section(theme, cx),
                 Section::Hosts => self.hosts_section(page, theme, cx),

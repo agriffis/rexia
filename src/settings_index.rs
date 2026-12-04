@@ -336,6 +336,8 @@ const NAMES: &[(&str, &str, &str)] = &[
         "notice-position",
         "Notification position",
     ),
+    ("themes.interface", "interface-theme", "Interface theme"),
+    ("themes.terminal", "terminal-theme", "Terminal theme"),
     ("client_label", "client-label", "Client name"),
     ("ssh_agent", "ssh-agent-socket", "SSH agent socket"),
     (
@@ -397,6 +399,7 @@ pub fn entries() -> Vec<Entry> {
     let mut result = Vec::new();
     for (key, section) in [
         ("interface", "Interface"),
+        ("themes", "Themes"),
         ("terminal", "Terminal"),
         ("notifications", "Notifications"),
     ] {
@@ -562,6 +565,12 @@ pub fn set(settings: &Settings, path: &str, value: Value) -> Result<Settings, St
         if !options.is_empty() && !options.contains(&value) {
             return Err("Choose one of the listed values".into());
         }
+        if path.starts_with("themes.")
+            && let Some(name) = value.as_str()
+            && crate::themes::find(name).is_none()
+        {
+            return Err(format!("There's no theme called {name}"));
+        }
     }
     let mut data = serde_json::to_value(settings).map_err(|e| e.to_string())?;
     let target = data
@@ -630,6 +639,10 @@ mod tests {
                 );
             }
         }
+        let themed = set(&defaults, "terminal-theme", json!("Dracula")).unwrap();
+        assert_eq!(themed.themes.terminal.as_deref(), Some("Dracula"));
+        assert!(set(&defaults, "interface-theme", json!("No Such Theme")).is_err());
+        assert_eq!(search("terminal theme")[0].path, "themes.terminal");
         let changed = set(&defaults, "terminal.font_size", json!(19.)).unwrap();
         assert!(changed.terminal.font_size.is_some());
         assert_eq!(

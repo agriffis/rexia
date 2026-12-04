@@ -1,6 +1,8 @@
 //! The interface's design tokens, derived from the Noctalia theme. Every view reads colors,
 //! corner radii, borders and fonts from here, so a Noctalia change restyles the whole app.
+//! The colors of the interface and of the terminal can each follow a chosen theme instead.
 use crate::noctalia::{NoctaliaTheme, TerminalColors};
+use crate::themes::ThemeChoice;
 use gpui::{App, Global, Hsla, Pixels, Rgba, SharedString, px};
 
 pub fn color(value: u32) -> Hsla {
@@ -18,7 +20,7 @@ const RADIUS_SMALL: f32 = 4.;
 const RADIUS_MEDIUM: f32 = 8.;
 const RADIUS_LARGE: f32 = 12.;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub dark: bool,
     /// The window background (Noctalia's surface).
@@ -59,6 +61,8 @@ pub struct Theme {
     pub animation: bool,
     pub animation_speed: f32,
     pub terminal: TerminalColors,
+    /// The Noctalia theme this came from, for applying another choice of themes.
+    pub noctalia: NoctaliaTheme,
 }
 
 impl Global for Theme {}
@@ -109,7 +113,35 @@ impl Theme {
             animation: s.animation,
             animation_speed: s.animation_speed,
             terminal: p.terminal_colors(),
+            noctalia: theme.clone(),
         }
+    }
+
+    /// Noctalia's theme with the chosen themes' colors in place of its own. A theme that
+    /// can't be found leaves Noctalia's colors.
+    pub fn resolve(noctalia: &NoctaliaTheme, choice: &ThemeChoice) -> Self {
+        let named = |name: &Option<String>| name.as_deref().and_then(crate::themes::find);
+        let mut theme = match named(&choice.interface) {
+            Some(chosen) => {
+                let mut themed = Self::from_noctalia(&NoctaliaTheme {
+                    palette: crate::themes::interface_palette(&chosen.colors),
+                    ..noctalia.clone()
+                });
+                themed.noctalia = noctalia.clone();
+                themed
+            }
+            None => Self::from_noctalia(noctalia),
+        };
+        theme.terminal = match named(&choice.terminal) {
+            Some(chosen) => chosen.colors,
+            None => noctalia.palette.terminal_colors(),
+        };
+        theme
+    }
+
+    /// This theme's Noctalia theme with another choice of themes.
+    pub fn with_choice(&self, choice: &ThemeChoice) -> Self {
+        Self::resolve(&self.noctalia, choice)
     }
 
     pub fn get(cx: &App) -> &Self {
@@ -183,6 +215,40 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(rounded.radius(), px(12.));
+    }
+
+    #[test]
+    fn interface_and_terminal_follow_their_own_choice() {
+        let noctalia = NoctaliaTheme::default();
+        let noctalia_terminal = noctalia.palette.terminal_colors();
+        let dracula = crate::themes::find("Dracula").unwrap().colors;
+        let terminal_only = Theme::resolve(
+            &noctalia,
+            &ThemeChoice {
+                terminal: Some("Dracula".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(terminal_only.terminal, dracula);
+        assert_eq!(terminal_only.background, color(noctalia.palette.surface));
+        let interface_only = Theme::resolve(
+            &noctalia,
+            &ThemeChoice {
+                interface: Some("Dracula".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(interface_only.background, color(dracula.background));
+        assert_eq!(interface_only.terminal, noctalia_terminal);
+        assert_eq!(interface_only.noctalia, noctalia);
+        let missing = Theme::resolve(
+            &noctalia,
+            &ThemeChoice {
+                interface: Some("No Such Theme".into()),
+                terminal: Some("No Such Theme".into()),
+            },
+        );
+        assert_eq!(missing, Theme::from_noctalia(&noctalia));
     }
 
     #[test]

@@ -29,7 +29,7 @@ fn settings_page_opens_switches_sections_and_applies_changes() {
     h.press("tab");
     assert_eq!(
         h.workspace(|ws| ws.settings_section()),
-        Some(SettingsSection::Terminal)
+        Some(SettingsSection::Themes)
     );
 
     // Changes apply at once: the panes take the new font size.
@@ -50,8 +50,13 @@ fn settings_page_opens_switches_sections_and_applies_changes() {
     });
     h.pump();
     assert_eq!(h.workspace(|ws| ws.terminal_font_size()), before + 2.);
+    // Themes, then Terminal, Shortcuts, Notifications and Client & Hosts.
+    h.press("tab");
+    assert_eq!(
+        h.workspace(|ws| ws.settings_section()),
+        Some(SettingsSection::Terminal)
+    );
     h.screenshot("settings-terminal");
-    // Terminal, Shortcuts, Notifications, then Client & Hosts.
     h.press("tab");
     assert_eq!(
         h.workspace(|ws| ws.settings_section()),

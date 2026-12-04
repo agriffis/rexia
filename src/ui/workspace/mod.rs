@@ -39,6 +39,7 @@ pub mod ssh_questions;
 pub mod tab_hints;
 pub mod tab_icons;
 pub mod tailscale_notes;
+mod themes_page;
 mod toolbar;
 pub mod uploads;
 mod windows;
@@ -397,16 +398,9 @@ impl Workspace {
             })
             .ok();
             tasks.push(cx.spawn(async move |this, cx| {
-                while let Ok(theme) = received.recv_async().await {
-                    let theme = Theme::from_noctalia(&theme);
+                while let Ok(noctalia) = received.recv_async().await {
                     let applied = this.update(cx, |ws, cx| {
-                        let terminal = theme.terminal_theme();
-                        for host in &ws.hosts {
-                            host.handle
-                                .send(HostCommand::TerminalTheme(Some(terminal.clone())));
-                        }
-                        cx.set_global(theme);
-                        cx.refresh_windows();
+                        ws.apply_theme(Theme::resolve(&noctalia, &ws.settings.themes), cx)
                     });
                     if applied.is_err() {
                         break;
@@ -602,6 +596,20 @@ impl Workspace {
                 .handle
                 .send(HostCommand::Visible(true));
         }
+    }
+
+    /// Restyle every window with `theme`, and send its terminal colors to the hosts.
+    fn apply_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        if *Theme::get(cx) == theme {
+            return;
+        }
+        let terminal = theme.terminal_theme();
+        for host in &self.hosts {
+            host.handle
+                .send(HostCommand::TerminalTheme(Some(terminal.clone())));
+        }
+        cx.set_global(theme);
+        cx.refresh_windows();
     }
 
     /// The hosts' labels, in the order the sidebar and Settings list them.
