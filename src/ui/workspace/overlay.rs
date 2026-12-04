@@ -20,7 +20,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, Context, Entity, FontWeight, ScrollHandle, SharedString, Subscription, Window, div,
-    prelude::*, px,
+    prelude::*, px, relative,
 };
 use serde_json::{Value, json};
 
@@ -786,7 +786,7 @@ impl Workspace {
         } else {
             kind.placeholder()
         };
-        let input = cx.new(|cx| TextInput::new(placeholder, cx));
+        let input = cx.new(|cx| TextInput::new(placeholder, cx).search());
         let subscription =
             cx.subscribe_in(&input, window, |ws, _, event: &InputEvent, window, cx| {
                 ws.on_list_input(event, window, cx);
@@ -1650,7 +1650,7 @@ impl Workspace {
             .text_color(theme.text);
         let content = match overlay {
             Overlay::List(list) => panel
-                .w(px(640.))
+                .w(px(560.))
                 .when(list.kind == ListKind::FloatingPaneActions, |d| {
                     d.max_w(window.viewport_size().width - px(32.))
                 })
@@ -1685,7 +1685,17 @@ impl Workspace {
                 .flex_col()
                 .items_center()
                 .pt(px(72.))
-                .bg(gpui::hsla(0., 0., 0., 0.35))
+                // Lists float over the work like a menu; Settings and dialogs set it aside.
+                .bg(gpui::hsla(
+                    0.,
+                    0.,
+                    0.,
+                    if matches!(overlay, Overlay::List(_)) {
+                        0.12
+                    } else {
+                        0.35
+                    },
+                ))
                 .on_click(cx.listener(|ws, _, window, cx| ws.close_overlay(window, cx)))
                 .child(
                     div()
@@ -1728,48 +1738,56 @@ impl Workspace {
                     }
                     _ => None,
                 };
+                // Every command shares one glyph, so it would only add noise.
+                let show_icon = item.icon != "command";
                 Some(
                     div()
                         .id(SharedString::from(format!("item-{position}")))
                         .flex()
                         .items_center()
-                        .gap(px(10.))
-                        .px(px(12.))
-                        .h(px(40.))
+                        .gap(px(8.))
+                        .px(px(8.))
+                        .h(px(30.))
                         .flex_none()
-                        .rounded(theme.radius_small())
+                        .rounded(theme.radius())
                         .cursor_pointer()
                         .when(selected, |d| d.bg(theme.primary))
                         .when(!selected, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
                         .text_color(fg)
-                        .child(crate::ui::program_icons::render_icon(
-                            item.icon,
-                            20.,
-                            if selected { fg } else { theme.primary },
-                            theme,
-                            terminal_colors,
-                        ))
+                        .when(show_icon, |d| {
+                            d.child(crate::ui::program_icons::render_icon(
+                                item.icon,
+                                16.,
+                                if selected { fg } else { theme.text_muted },
+                                theme,
+                                terminal_colors,
+                            ))
+                        })
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
+                                .items_baseline()
+                                .gap(px(8.))
                                 .flex_1()
                                 .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
                                 .child(
                                     div()
-                                        .text_size(px(14.))
+                                        .flex_none()
+                                        .max_w(relative(0.75))
+                                        .text_size(px(13.))
                                         .overflow_hidden()
                                         .text_ellipsis()
-                                        .whitespace_nowrap()
                                         .child(item.title.clone()),
                                 )
                                 .children(item.detail.clone().map(|detail| {
                                     div()
-                                        .text_size(px(11.))
-                                        .text_color(muted)
+                                        .min_w_0()
+                                        .text_size(px(12.))
+                                        .text_color(muted.opacity(0.85))
                                         .overflow_hidden()
                                         .text_ellipsis()
-                                        .whitespace_nowrap()
                                         .child(detail)
                                 })),
                         )
@@ -1791,17 +1809,8 @@ impl Workspace {
                         })
                         .children(item.keys.clone().map(|keys| {
                             div()
-                                .px(px(6.))
-                                .py(px(2.))
-                                .rounded(theme.radius_small())
-                                .when(theme.button_borders, |d| {
-                                    d.border(theme.border_width).border_color(if selected {
-                                        fg
-                                    } else {
-                                        theme.border
-                                    })
-                                })
-                                .text_size(px(11.))
+                                .flex_none()
+                                .text_size(px(12.))
                                 .text_color(muted)
                                 .child(keys)
                         }))
@@ -1831,15 +1840,15 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .child(div().p(px(10.)).child(list.input.clone()))
+            .child(div().p(px(8.)).child(list.input.clone()))
             .child(
                 div()
                     .id("overlay-list")
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .px(px(8.))
-                    .pb(px(8.))
+                    .gap(px(1.))
+                    .px(px(6.))
+                    .pb(px(6.))
                     .max_h((window.viewport_size().height - px(144.)).clamp(px(40.), px(440.)))
                     .overflow_y_scroll()
                     .track_scroll(&list.scroll)
