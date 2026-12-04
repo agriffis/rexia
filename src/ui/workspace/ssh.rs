@@ -1,10 +1,15 @@
 //! Settings › Client & Hosts › SSH: the agent ssh asks for keys for ssh:// hosts.
 use super::{
     Workspace,
-    preferences::{SettingsPage, button, row},
+    preferences::{SettingsPage, row},
 };
-use crate::{rex::ssh_agent, ui::theme::Theme};
-use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use crate::{
+    rex::ssh_agent,
+    ui::{icons::icon, theme::Theme},
+};
+use gpui::{
+    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px,
+};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -107,21 +112,35 @@ impl Workspace {
             .map(|(index, (name, socket, detail))| {
                 let selected = socket == chosen;
                 div()
+                    .id(SharedString::from(format!("ssh-agent-{index}")))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(px(8.))
+                    .px(px(6.))
+                    .h(px(28.))
+                    .rounded(theme.radius())
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.overlay(0.06)))
                     .child(
-                        button(format!("ssh-agent-{index}"), &name, selected, theme).on_click(
-                            cx.listener(move |ws, _, _, cx| {
-                                ws.choose_ssh_agent(socket.clone(), cx)
-                            }),
-                        ),
+                        icon("check")
+                            .flex_none()
+                            .size(px(14.))
+                            .text_color(theme.primary)
+                            .when(!selected, |d| d.invisible()),
                     )
+                    .child(div().flex_none().text_size(px(13.)).child(name))
                     .child(
                         div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
                             .text_size(px(12.))
                             .text_color(theme.text_muted)
                             .child(detail),
+                    )
+                    .on_click(
+                        cx.listener(move |ws, _, _, cx| ws.choose_ssh_agent(socket.clone(), cx)),
                     )
             });
         let status = self
@@ -130,13 +149,6 @@ impl Workspace {
             .unwrap_or_else(|| "Asking the agent…".into());
         let answers = status.starts_with("Answers");
         vec![
-            div()
-                .pt(px(16.))
-                .pb(px(4.))
-                .text_size(px(12.))
-                .text_color(theme.text_muted)
-                .child("SSH")
-                .into_any_element(),
             row(
                 "ssh-agent",
                 "SSH agent",
@@ -147,9 +159,11 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
-                .px(px(12.))
+                .gap(px(1.))
+                .px(px(6.))
                 .pb(px(8.))
+                .border_b_1()
+                .border_color(theme.overlay(0.06))
                 .children(buttons)
                 .into_any_element(),
             self.indexed_field_row(

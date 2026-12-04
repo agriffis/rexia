@@ -55,6 +55,7 @@ icons![
     "power",
     "refresh",
     "search",
+    "selector",
     "stack-2",
     "server",
     "settings",

@@ -4,7 +4,7 @@
 //! Restart Server; they apply from the next restart.
 use super::{
     Workspace,
-    preferences::{SettingsPage, button, row},
+    preferences::{SettingsPage, button, row, segment, settings_group},
 };
 use crate::{rex::endpoint::Endpoint, settings::TerminalAnchor, ui::theme::Theme};
 use gpui::{
@@ -128,16 +128,10 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let heading = |text: &str| {
-            div()
-                .pt(px(8.))
-                .pb(px(4.))
-                .text_size(px(12.))
-                .text_color(theme.text_muted)
-                .child(text.to_owned())
-                .into_any_element()
-        };
-        let mut rows = vec![heading("Rex Installation")];
+        // Each heading starts a card of its own.
+        let mut groups: Vec<(Option<&'static str>, Vec<AnyElement>)> = Vec::new();
+        let mut heading = Some("Rex Installation");
+        let mut rows = Vec::new();
         let custom = self.settings.rex_location.is_some();
         rows.push(
             row(
@@ -149,11 +143,15 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .gap(px(6.))
-                    .child(button("rex-on-path", "On PATH", !custom, theme).on_click(
+                    .flex_none()
+                    .gap(px(2.))
+                    .p(px(2.))
+                    .rounded(theme.radius())
+                    .bg(theme.overlay(0.06))
+                    .child(segment("rex-on-path", "On PATH", !custom, theme).on_click(
                         cx.listener(|ws, _, _, cx| ws.choose_rex(None, cx)),
                     ))
-                    .child(button("rex-custom", "Custom", custom, theme).on_click(
+                    .child(segment("rex-custom", "Custom", custom, theme).on_click(
                         cx.listener(|ws, _, _, cx| {
                             let text = ws.rex_field_text(cx);
                             ws.choose_rex(Some(text.unwrap_or_else(|| format!("{}/src/rex", std::env::var("HOME").unwrap_or_default())).into()), cx)
@@ -240,7 +238,8 @@ impl Workspace {
                 );
             }
         }
-        rows.push(heading("Local API"));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Local API");
         let url = self.local_api_url();
         let mut local = row(
             "local-api",
@@ -257,7 +256,8 @@ impl Workspace {
             ));
         }
         rows.push(local.into_any_element());
-        rows.push(heading("Experimental"));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Experimental");
         rows.push(self.choice_row(
             "terminal-anchor",
             "Terminal anchoring",
@@ -280,7 +280,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(heading("Web Client Origins"));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Web Client Origins");
         rows.push(
             row(
                 "web-origins",
@@ -330,7 +331,11 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        rows
+        groups.push((heading, rows));
+        groups
+            .into_iter()
+            .map(|(heading, rows)| settings_group(heading, rows, theme))
+            .collect()
     }
 }
 

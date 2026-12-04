@@ -2,7 +2,7 @@
 //! Codex, OpenCode, Pi), installed and removed by `rex skill`, as Rex for Mac does.
 use super::{
     Workspace,
-    preferences::{button, row},
+    preferences::{button, row, settings_group, switch},
 };
 use crate::ui::theme::Theme;
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
@@ -260,16 +260,10 @@ impl Workspace {
     ) -> Vec<AnyElement> {
         let state = &self.agents;
         let report = state.report.as_ref();
-        let heading = |text: &str| {
-            div()
-                .pt(px(8.))
-                .pb(px(4.))
-                .text_size(px(12.))
-                .text_color(theme.text_muted)
-                .child(text.to_owned())
-                .into_any_element()
-        };
-        let mut rows = vec![heading("Coding Agents")];
+        // Each heading starts a card of its own.
+        let mut groups: Vec<(Option<&'static str>, Vec<AnyElement>)> = Vec::new();
+        let mut heading = Some("Coding Agents");
+        let mut rows = Vec::new();
         let report = match report {
             None => {
                 rows.push(
@@ -281,7 +275,7 @@ impl Workspace {
                     )
                     .into_any_element(),
                 );
-                return rows;
+                return vec![settings_group(heading, rows, theme)];
             }
             Some(Err(error)) => {
                 rows.push(
@@ -293,7 +287,7 @@ impl Workspace {
                     )
                     .into_any_element(),
                 );
-                return rows;
+                return vec![settings_group(heading, rows, theme)];
             }
             Some(Ok(report)) => report,
         };
@@ -363,7 +357,8 @@ impl Workspace {
         }
         if integrated {
             let naming = report.session_naming();
-            rows.push(heading("Agent Behavior"));
+            groups.push((heading, std::mem::take(&mut rows)));
+            heading = Some("Agent Behavior");
             rows.push(
                 row(
                     "agents-naming",
@@ -371,19 +366,23 @@ impl Workspace {
                     "Agents label the session after the task they're working on.",
                     theme,
                 )
+                .cursor_pointer()
                 .child(
-                    button(
-                        "agents-naming-toggle",
-                        if naming { "On" } else { "Off" },
-                        naming,
-                        theme,
-                    )
-                    .on_click(cx.listener(move |ws, _, _, cx| ws.setup_agents(Some(!naming), cx))),
+                    div()
+                        .id("agents-naming-toggle")
+                        .child(switch(naming, theme))
+                        .on_click(
+                            cx.listener(move |ws, _, _, cx| ws.setup_agents(Some(!naming), cx)),
+                        ),
                 )
                 .into_any_element(),
             );
         }
-        rows
+        groups.push((heading, rows));
+        groups
+            .into_iter()
+            .map(|(heading, rows)| settings_group(heading, rows, theme))
+            .collect()
     }
 }
 

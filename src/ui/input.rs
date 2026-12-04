@@ -31,6 +31,8 @@ pub struct TextInput {
     secret: bool,
     /// A compact field led by a magnifier, for filtering lists.
     search: bool,
+    /// A compact inset field, for forms such as Settings.
+    compact: bool,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -83,7 +85,14 @@ impl TextInput {
             placeholder: placeholder.into(),
             secret: false,
             search: false,
+            compact: false,
         }
+    }
+
+    /// A compact inset field, for forms such as Settings.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
 
     /// A compact field led by a magnifier, for filtering lists.
@@ -362,7 +371,7 @@ impl Render for TextInput {
             .items_center()
             .text_color(theme.text)
             .cursor_text();
-        if self.search {
+        if self.search || self.compact {
             return field
                 .gap(px(6.))
                 .h(px(28.))
@@ -376,12 +385,14 @@ impl Render for TextInput {
                     theme.overlay(0.04)
                 })
                 .text_size(px(13.))
-                .child(
-                    icon("search")
-                        .flex_none()
-                        .size(px(14.))
-                        .text_color(theme.text_muted),
-                )
+                .when(self.search, |d| {
+                    d.child(
+                        icon("search")
+                            .flex_none()
+                            .size(px(14.))
+                            .text_color(theme.text_muted),
+                    )
+                })
                 .child(line);
         }
         field

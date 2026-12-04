@@ -22,7 +22,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, Context, Div, Entity, FontWeight, Keystroke, SharedString, Stateful, Subscription,
-    Window, div, point, prelude::*, px,
+    Window, anchored, deferred, div, point, prelude::*, px,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +131,11 @@ pub struct SettingsPage {
     _subscriptions: [Subscription; 10],
 }
 
+/// The sound volume one step up or down, on tenths and within 0 to 100%.
+fn step_volume(settings: &Settings, by: f32) -> f32 {
+    (((settings.notifications.sound_volume + by) * 10.).round() / 10.).clamp(0., 1.)
+}
+
 fn state_mut(settings: &mut Settings, state: ProgramState) -> &mut StateActivity {
     let n = &mut settings.notifications;
     match state {
@@ -157,15 +162,15 @@ fn section_tile(section: Section, theme: &Theme) -> Div {
         )))
 }
 
-/// An on/off switch drawn with Noctalia's corners and borders.
-fn switch(on: bool, theme: &Theme) -> Div {
+/// An on/off switch with Noctalia's corners: the accent when on, a faint track when off.
+pub(super) fn switch(on: bool, theme: &Theme) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .when(on, |d| d.justify_end())
-        .w(px(36.))
-        .h(px(20.))
+        .w(px(30.))
+        .h(px(18.))
         .p(px(2.))
         .rounded(theme.radius_large())
         .when(theme.input_borders, |d| {
@@ -175,17 +180,28 @@ fn switch(on: bool, theme: &Theme) -> Div {
         .bg(if on {
             theme.primary
         } else {
-            theme.surface_high
+            theme.overlay(0.18)
         })
         .child(div().size(px(14.)).rounded(theme.radius_large()).bg(if on {
             theme.on_primary
         } else {
-            theme.text_muted
+            theme.text.opacity(0.85)
         }))
 }
 
 pub(super) fn row(
     id: impl Into<SharedString>,
+    title: &str,
+    detail: &str,
+    theme: &Theme,
+) -> Stateful<Div> {
+    row_with(id, None, title, detail, theme)
+}
+
+/// A settings row led by `leading`, such as a host's icon.
+pub(super) fn row_with(
+    id: impl Into<SharedString>,
+    leading: Option<AnyElement>,
     title: &str,
     detail: &str,
     theme: &Theme,
@@ -202,19 +218,27 @@ pub(super) fn row(
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap(px(1.))
+                .items_center()
+                .gap(px(10.))
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(13.)).child(title.to_owned()))
-                .when(!detail.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(theme.text_muted)
-                            .child(detail.to_owned()),
-                    )
-                }),
+                .children(leading)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.))
+                        .min_w_0()
+                        .child(div().text_size(px(13.)).child(title.to_owned()))
+                        .when(!detail.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_muted)
+                                    .child(detail.to_owned()),
+                            )
+                        }),
+                ),
         )
 }
 
@@ -250,7 +274,12 @@ pub(super) fn settings_group(
 }
 
 /// One option of a segmented control: the chosen one is raised, not filled with the accent.
-fn segment(id: impl Into<SharedString>, label: &str, chosen: bool, theme: &Theme) -> Stateful<Div> {
+pub(super) fn segment(
+    id: impl Into<SharedString>,
+    label: &str,
+    chosen: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
     div()
         .id(gpui::ElementId::Name(id.into()))
         .flex()
@@ -268,6 +297,47 @@ fn segment(id: impl Into<SharedString>, label: &str, chosen: bool, theme: &Theme
                 .hover(|d| d.bg(theme.overlay(0.06)).text_color(theme.text))
         })
         .child(label.to_owned())
+}
+
+/// A value between − and + buttons in one inset control.
+fn stepper(
+    id: &str,
+    value: String,
+    down: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    up: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    theme: &Theme,
+) -> Div {
+    let step = |key: String, glyph: &'static str| {
+        div()
+            .id(SharedString::from(key))
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(24.))
+            .h_full()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.overlay(0.08)))
+            .child(icon(glyph).size(px(12.)).text_color(theme.text_muted))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(24.))
+        .rounded(theme.radius())
+        .bg(theme.overlay(0.06))
+        .overflow_hidden()
+        .child(step(format!("{id}-down"), "minus").on_click(down))
+        .child(
+            div()
+                .min_w(px(52.))
+                .px(px(6.))
+                .flex()
+                .justify_center()
+                .text_size(px(12.5))
+                .child(value),
+        )
+        .child(step(format!("{id}-up"), "plus").on_click(up))
 }
 
 pub(super) fn button(
@@ -290,26 +360,29 @@ pub(super) fn button(
         .cursor_pointer()
         .when(filled, |d| d.bg(theme.primary).text_color(theme.on_primary))
         .when(!filled, |d| {
+            // Without Noctalia's button border, a soft fill marks it as a button, as Rex's are.
             d.text_color(theme.text)
-                .hover(|d| d.bg(theme.overlay(0.08)))
                 .when(theme.button_borders, |d| {
                     d.border(theme.border_width).border_color(theme.border)
                 })
+                .when(!theme.button_borders, |d| d.bg(theme.overlay(0.08)))
+                .hover(|d| d.bg(theme.overlay(0.14)))
         })
         .child(label.to_owned())
 }
 
 impl Workspace {
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let label = cx.new(|cx| TextInput::new(crate::settings::hostname(), cx));
+        let label = cx.new(|cx| TextInput::new(crate::settings::hostname(), cx).compact());
         if let Some(text) = self.settings.client_label.clone() {
             label.update(cx, |input, cx| input.set_text(text, cx));
         }
-        let font = cx.new(|cx| TextInput::new(fonts::default_terminal_font().family, cx));
+        let font = cx.new(|cx| TextInput::new(fonts::default_terminal_font().family, cx).compact());
         if let Some(text) = self.settings.terminal.font_family.clone() {
             font.update(cx, |input, cx| input.set_text(text, cx));
         }
-        let fallbacks = cx.new(|cx| TextInput::new("Symbols Nerd Font, Noto Color Emoji", cx));
+        let fallbacks =
+            cx.new(|cx| TextInput::new("Symbols Nerd Font, Noto Color Emoji", cx).compact());
         if !self.settings.terminal.fallback_fonts.is_empty() {
             let text = self.settings.terminal.fallback_fonts.join(", ");
             fallbacks.update(cx, |input, cx| input.set_text(text, cx));
@@ -323,21 +396,21 @@ impl Workspace {
                 ws.commit_settings_fields(cx);
             }
         };
-        let startup = cx.new(|cx| TextInput::new("Default login shell", cx));
+        let startup = cx.new(|cx| TextInput::new("Default login shell", cx).compact());
         if !self.settings.terminal.startup_command.is_empty() {
             let text = self.settings.terminal.startup_command.clone();
             startup.update(cx, |input, cx| input.set_text(text, cx));
         }
-        let origin = cx.new(|cx| TextInput::new("https://*.example.com", cx));
-        let rex_source = cx.new(|cx| TextInput::new("~/src/rex", cx));
+        let origin = cx.new(|cx| TextInput::new("https://*.example.com", cx).compact());
+        let rex_source = cx.new(|cx| TextInput::new("~/src/rex", cx).compact());
         let shortcut_filter = cx.new(|cx| TextInput::new("Filter actions and keys", cx).search());
         let search = cx.new(|cx| TextInput::new("Search settings", cx).search());
-        let setting_value = cx.new(|cx| TextInput::new("Value", cx));
+        let setting_value = cx.new(|cx| TextInput::new("Value", cx).compact());
         if let Some(location) = &self.settings.rex_location {
             let text = location.display().to_string();
             rex_source.update(cx, |input, cx| input.set_text(text, cx));
         }
-        let ssh_socket = cx.new(|cx| TextInput::new("/path/to/agent.sock", cx));
+        let ssh_socket = cx.new(|cx| TextInput::new("/path/to/agent.sock", cx).compact());
         if let Some(socket) = &self.settings.ssh_agent {
             let text = socket.display().to_string();
             ssh_socket.update(cx, |input, cx| input.set_text(text, cx));
@@ -427,9 +500,9 @@ impl Workspace {
             label,
             font,
             fallbacks,
-            ts_hostname: cx.new(|cx| TextInput::new("rex", cx)),
-            ts_tags: cx.new(|cx| TextInput::new("tag:rex", cx)),
-            ts_control: cx.new(|cx| TextInput::new("Tailscale's own", cx)),
+            ts_hostname: cx.new(|cx| TextInput::new("rex", cx).compact()),
+            ts_tags: cx.new(|cx| TextInput::new("tag:rex", cx).compact()),
+            ts_control: cx.new(|cx| TextInput::new("Tailscale's own", cx).compact()),
             ssh_socket,
             startup,
             origin,
@@ -764,6 +837,7 @@ impl Workspace {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn choice_row<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
@@ -775,24 +849,134 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let buttons = options.iter().enumerate().map(|(index, (value, label))| {
-            let value = *value;
-            segment(format!("{id}-{index}"), label, value == current, theme).on_click(
-                cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
+        // A few short options sit side by side; more become a menu, as in Rex.
+        let label_length: usize = options.iter().map(|(_, label)| label.len()).sum();
+        let control = if options.len() <= 3 && label_length <= 24 {
+            let buttons = options.iter().enumerate().map(|(index, (value, label))| {
+                let value = *value;
+                segment(format!("{id}-{index}"), label, value == current, theme).on_click(
+                    cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
+                )
+            });
+            div()
+                .flex()
+                .flex_none()
+                .gap(px(2.))
+                .p(px(2.))
+                .rounded(theme.radius())
+                .bg(theme.overlay(0.06))
+                .children(buttons)
+                .into_any_element()
+        } else {
+            self.choice_menu(id, options, current, set, theme, cx)
+        };
+        row(id, title, detail, theme)
+            .child(control)
+            .children(self.reset_setting_control(id, theme, cx))
+            .into_any_element()
+    }
+
+    /// A button showing the current option that opens a menu of them all.
+    fn choice_menu<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: &[(T, &'static str)],
+        current: T,
+        set: fn(&mut Settings, T),
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = self.settings_choice == Some(id);
+        let shown = options
+            .iter()
+            .find(|(value, _)| *value == current)
+            .map_or("", |(_, label)| *label);
+        let menu = open.then(|| {
+            let rows = options.iter().enumerate().map(|(index, (value, label))| {
+                let value = *value;
+                div()
+                    .id(SharedString::from(format!("{id}-{index}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .mx(px(5.))
+                    .px(px(9.))
+                    .h(px(28.))
+                    .rounded(theme.radius())
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.overlay(0.08)))
+                    .child(
+                        icon("check")
+                            .flex_none()
+                            .size(px(14.))
+                            .text_color(theme.text)
+                            .when(value != current, |d| d.invisible()),
+                    )
+                    .child(*label)
+                    .on_click(cx.listener(move |ws, _, _, cx| {
+                        ws.settings_choice = None;
+                        ws.update_settings(|s| set(s, value), cx)
+                    }))
+            });
+            div().absolute().top_full().right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(gpui::Anchor::TopRight)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("{id}-menu")))
+                                .occlude()
+                                .mt(px(4.))
+                                .min_w(px(180.))
+                                .flex()
+                                .flex_col()
+                                .py(px(5.))
+                                .bg(theme.surface_highest)
+                                .rounded(theme.radius())
+                                .border(theme.border_width)
+                                .border_color(if theme.popup_borders {
+                                    theme.border
+                                } else {
+                                    theme.overlay(0.1)
+                                })
+                                .when(theme.popup_shadows, |d| d.shadow_lg())
+                                .text_size(px(13.))
+                                .text_color(theme.text)
+                                .on_mouse_down_out(cx.listener(|ws, _, _, cx| {
+                                    ws.settings_choice = None;
+                                    cx.notify();
+                                }))
+                                .children(rows),
+                        ),
+                )
+                .with_priority(3),
             )
         });
-        row(id, title, detail, theme)
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(2.))
-                    .p(px(2.))
-                    .rounded(theme.radius())
-                    .bg(theme.overlay(0.06))
-                    .children(buttons),
-            )
-            .children(self.reset_setting_control(id, theme, cx))
+        div()
+            .id(SharedString::from(format!("{id}-choice")))
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .h(px(24.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .rounded(theme.radius())
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .when(open, |d| d.bg(theme.overlay(0.08)))
+            .hover(|d| d.bg(theme.overlay(0.06)))
+            .child(shown)
+            .child(icon("selector").size(px(13.)).text_color(theme.text_muted))
+            .child(self.track_bounds(format!("setting-choice:{id}"), cx))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |ws, _, _, cx| {
+                ws.settings_choice = (ws.settings_choice != Some(id)).then_some(id);
+                cx.notify();
+            }))
+            .children(menu)
             .into_any_element()
     }
 
@@ -819,7 +1003,7 @@ impl Workspace {
         for face in faces {
             let weight = face.weight;
             choices = choices.child(
-                button(
+                segment(
                     format!("font-face-{}", face.name),
                     &face.name,
                     face.weight == current,
@@ -858,30 +1042,13 @@ impl Workspace {
     ) -> AnyElement {
         row(id, title, detail, theme)
             .children(self.reset_setting_control(id, theme, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        button(format!("{id}-down"), "−", false, theme).on_click(
-                            cx.listener(move |ws, _, _, cx| ws.update_settings(down, cx)),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .w(px(64.))
-                            .flex()
-                            .justify_center()
-                            .text_size(px(13.))
-                            .child(value),
-                    )
-                    .child(
-                        button(format!("{id}-up"), "+", false, theme)
-                            .on_click(cx.listener(move |ws, _, _, cx| ws.update_settings(up, cx))),
-                    ),
-            )
+            .child(stepper(
+                id,
+                value,
+                cx.listener(move |ws, _, _, cx| ws.update_settings(down, cx)),
+                cx.listener(move |ws, _, _, cx| ws.update_settings(up, cx)),
+                theme,
+            ))
             .into_any_element()
     }
 
@@ -900,15 +1067,24 @@ impl Workspace {
     fn interface_section(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let i = &self.settings.interface;
         vec![
-            row(
+            settings_group(
+                Some("Appearance"),
+                vec![
+                    row(
                 "appearance",
-                "Appearance",
-                "Colors, corners, borders and the interface font follow Noctalia, live.",
+                "Noctalia theme",
+                "Colors, corners, borders and the interface font follow it, live.",
                 theme,
             )
             .child(icon("palette").size(px(18.)).text_color(theme.primary))
             .into_any_element(),
-            self.choice_row(
+                ],
+                theme,
+            ),
+            settings_group(
+                Some("Toolbar"),
+                vec![
+                    self.choice_row(
                 "toolbar-layout",
                 "Toolbar layout",
                 "Tabs above the panes, or down the sidebar on either side.",
@@ -928,7 +1104,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "toolbar-behavior",
                 "Toolbar behavior",
                 "Show on hover hides it until the pointer reaches the window's top edge.",
@@ -942,21 +1118,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
-                "animation-style",
-                "Animation style",
-                "How panes move, open and close, the active border travels, and the sidebar shows or hides.",
-                &[
-                    (AnimationStyle::Snappy, "Snappy"),
-                    (AnimationStyle::Natural, "Natural"),
-                    (AnimationStyle::Off, "Off"),
-                ],
-                i.animation,
-                |s, v| s.interface.animation = v,
-                theme,
-                cx,
-            ),
-            self.toggle_row(
+                    self.toggle_row(
                 "tabs-fill",
                 "Tabs fill available space",
                 "Tabs above the panes share the tab bar equally.",
@@ -965,7 +1127,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "tab-icon-color",
                 "Use color for tab icons",
                 "Which tab icons draw in their program's colors.",
@@ -980,7 +1142,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.stepper_row(
+                    self.stepper_row(
                 "tab-icons",
                 "Show tab icons",
                 "Pane icons per tab: up to three in vertical tabs, five in horizontal tabs.",
@@ -990,7 +1152,13 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
+                ],
+                theme,
+            ),
+            settings_group(
+                Some("Sidebar"),
+                vec![
+                    self.toggle_row(
                 "sidebar",
                 "Show sidebar",
                 "Hosts and sessions, or program activity, beside the panes.",
@@ -999,7 +1167,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "sidebar-text-size",
                 "Sidebar text size",
                 "The size of session and tab titles in the sidebar.",
@@ -1013,7 +1181,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "sidebar-gesture",
                 "Use a gesture to toggle the sidebar",
                 "A two-finger swipe sideways shows or hides the sidebar; with Swipe, hold Alt to scroll sideways instead.",
@@ -1027,16 +1195,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
-                "trackpad-gestures",
-                "Use trackpad gestures",
-                "Spread two fingers over a pane to zoom it and pinch to restore it, and swipe for the sidebar.",
-                |s| s.interface.trackpad_gestures,
-                |s, v| s.interface.trackpad_gestures = v,
-                theme,
-                cx,
-            ),
-            self.toggle_row(
+                    self.toggle_row(
                 "activity-view",
                 "Show activity in the sidebar",
                 "List programs that report status instead of sessions.",
@@ -1045,7 +1204,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
+                    self.toggle_row(
                 "activity-below-sessions",
                 "Show Activity below Sessions",
                 "Applies in the Sessions view.",
@@ -1054,7 +1213,13 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                ],
+                theme,
+            ),
+            settings_group(
+                Some("Panes"),
+                vec![
+                    self.choice_row(
                 "pane-style",
                 "Pane style",
                 "Spacing between panes.",
@@ -1067,7 +1232,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "pane-headers",
                 "Pane headers",
                 "The title and controls above each pane.",
@@ -1081,7 +1246,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "minimized-corner", "Minimized floating windows", "",
                 &[
                     (crate::settings::MinimizedCorner::TopLeft, "Top left"),
@@ -1091,7 +1256,7 @@ impl Workspace {
                 ],
                 i.minimized_corner, |s, corner| s.interface.minimized_corner = corner, theme, cx,
             ),
-            self.stepper_row(
+                    self.stepper_row(
                 "active-pane-opacity",
                 "Active pane background opacity",
                 "The selected pane while this window is focused. Only its default background color becomes transparent.",
@@ -1107,7 +1272,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.stepper_row(
+                    self.stepper_row(
                 "inactive-pane-opacity",
                 "Inactive pane background opacity",
                 "Other panes, including every pane in an unfocused window. Blur depends on your compositor.",
@@ -1123,7 +1288,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
+                    self.toggle_row(
                 "highlight",
                 "Highlight active pane edges",
                 "Draw the focused pane's border in the highlight color.",
@@ -1132,8 +1297,8 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.highlight_color_row(theme, cx),
-            self.stepper_row(
+                    self.highlight_color_row(theme, cx),
+                    self.stepper_row(
                 "highlight-opacity",
                 "Highlight opacity",
                 "How strongly the highlight draws.",
@@ -1149,7 +1314,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "highlight-animation",
                 "Animate active pane highlight",
                 "Fade it in on the newly focused pane, move it there, or switch at once.",
@@ -1163,7 +1328,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.choice_row(
+                    self.choice_row(
                 "fade",
                 "Fade inactive panes",
                 "Dim the headers, the text, or both of unfocused panes.",
@@ -1178,7 +1343,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
+                    self.toggle_row(
                 "fade-inactive-windows",
                 "Fade panes for inactive windows",
                 "While the window isn't focused, its panes fade as inactive panes do.",
@@ -1187,7 +1352,13 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
+                ],
+                theme,
+            ),
+            settings_group(
+                Some("Splits and Focus"),
+                vec![
+                    self.toggle_row(
                 "focus-follows-mouse",
                 "Focus follows mouse",
                 "Focus a pane by moving the pointer over it.",
@@ -1196,7 +1367,7 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
+                    self.toggle_row(
                 "autobalance-splits",
                 "Autobalance splits",
                 "Even out a tab's panes when one opens or closes. Dividers you drag or move \
@@ -1205,6 +1376,44 @@ impl Workspace {
                 |s, v| s.interface.autobalance_splits = v,
                 theme,
                 cx,
+            ),
+                ],
+                theme,
+            ),
+            settings_group(
+                Some("Keyboard and Trackpad"),
+                vec![
+                    self.toggle_row(
+                "trackpad-gestures",
+                "Use trackpad gestures",
+                "Spread two fingers over a pane to zoom it and pinch to restore it, and swipe for the sidebar.",
+                |s| s.interface.trackpad_gestures,
+                |s, v| s.interface.trackpad_gestures = v,
+                theme,
+                cx,
+            ),
+                ],
+                theme,
+            ),
+            settings_group(
+                Some("Animation"),
+                vec![
+                    self.choice_row(
+                "animation-style",
+                "Animation style",
+                "How panes move, open and close, the active border travels, and the sidebar shows or hides.",
+                &[
+                    (AnimationStyle::Snappy, "Snappy"),
+                    (AnimationStyle::Natural, "Natural"),
+                    (AnimationStyle::Off, "Off"),
+                ],
+                i.animation,
+                |s, v| s.interface.animation = v,
+                theme,
+                cx,
+            ),
+                ],
+                theme,
             ),
         ]
     }
@@ -1217,7 +1426,7 @@ impl Workspace {
     ) -> Vec<AnyElement> {
         let t = &self.settings.terminal;
         let mut groups = Vec::new();
-        let mut heading = None;
+        let mut heading = Some("Typography");
         let mut rows = vec![
             self.indexed_field_row(
                 "font",
@@ -1790,8 +1999,8 @@ impl Workspace {
 
     fn notifications_section(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let n = &self.settings.notifications;
-        let mut rows = vec![
-            self.notice_position_row(theme, cx),
+        let in_app = vec![self.notice_position_row(theme, cx)];
+        let mut activity = vec![
             self.toggle_row(
                 "activity-tabs",
                 "Show activity in tabs",
@@ -1810,6 +2019,26 @@ impl Workspace {
                 theme,
                 cx,
             ),
+            self.toggle_row(
+                "badge",
+                "Badge launcher icon",
+                "Show how many panes need you on rexia's icon, in docks that support it.",
+                |s| s.notifications.badge,
+                |s, v| s.notifications.badge = v,
+                theme,
+                cx,
+            ),
+            self.toggle_row(
+                "sounds",
+                "Play sounds",
+                "Sounds from the desktop's sound theme when a program needs you.",
+                |s| s.notifications.sounds,
+                |s, v| s.notifications.sounds = v,
+                theme,
+                cx,
+            ),
+        ];
+        let system = vec![
             self.toggle_row(
                 "system-notifications",
                 "Show desktop notifications",
@@ -1855,69 +2084,34 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.toggle_row(
-                "badge",
-                "Badge launcher icon",
-                "Show how many panes need you on rexia's icon, in docks that support it.",
-                |s| s.notifications.badge,
-                |s, v| s.notifications.badge = v,
-                theme,
-                cx,
-            ),
-            self.toggle_row(
-                "sounds",
-                "Play sounds",
-                "Sounds from the desktop's sound theme when a program needs you.",
-                |s| s.notifications.sounds,
-                |s, v| s.notifications.sounds = v,
-                theme,
-                cx,
-            ),
         ];
+
         let volume = n.sound_volume;
-        rows.push(
+        activity.push(
             row("volume", "Sound volume", "", theme)
                 .children(self.reset_setting_control("volume", theme, cx))
                 .child(
-                    button("volume-test", "Test", false, theme).on_click(move |_, _, _| {
+                    segment("volume-test", "Test", false, theme).on_click(move |_, _, _| {
                         sound::play(Cue::Done, volume);
                     }),
                 )
-                .child(
-                    button("volume-down", "−", false, theme).on_click(cx.listener(
-                        |ws, _, _, cx| {
-                            ws.update_settings(
-                                |s| {
-                                    s.notifications.sound_volume =
-                                        ((s.notifications.sound_volume - 0.1) * 10.).round() / 10.;
-                                    s.notifications.sound_volume =
-                                        s.notifications.sound_volume.max(0.);
-                                },
-                                cx,
-                            )
-                        },
-                    )),
-                )
-                .child(
-                    div()
-                        .w(px(48.))
-                        .flex()
-                        .justify_center()
-                        .text_size(px(13.))
-                        .child(format!("{:.0}%", volume * 100.)),
-                )
-                .child(button("volume-up", "+", false, theme).on_click(cx.listener(
-                    |ws, _, _, cx| {
+                .child(stepper(
+                    "volume",
+                    format!("{:.0}%", volume * 100.),
+                    cx.listener(|ws, _, _, cx| {
                         ws.update_settings(
-                            |s| {
-                                s.notifications.sound_volume =
-                                    ((s.notifications.sound_volume + 0.1) * 10.).round() / 10.;
-                                s.notifications.sound_volume = s.notifications.sound_volume.min(1.);
-                            },
+                            |s| s.notifications.sound_volume = step_volume(s, -0.1),
                             cx,
                         )
-                    },
-                )))
+                    }),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| s.notifications.sound_volume = step_volume(s, 0.1),
+                            cx,
+                        )
+                    }),
+                    theme,
+                ))
                 .into_any_element(),
         );
         // What each reported state does: its tab mark, a notification, a sound.
@@ -1930,24 +2124,20 @@ impl Workspace {
                 .text_color(theme.text_muted)
                 .child(text)
         };
-        rows.push(
+        let mut states = vec![
             div()
                 .flex()
                 .items_center()
-                .pt(px(16.))
-                .pb(px(4.))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(12.))
-                        .text_color(theme.text_muted)
-                        .child("Per state"),
-                )
+                .px(px(12.))
+                .py(px(6.))
+                .border_b_1()
+                .border_color(theme.overlay(0.06))
+                .child(div().flex_1())
                 .child(column("Tabs"))
                 .child(column("Notify"))
                 .child(column("Sound"))
                 .into_any_element(),
-        );
+        ];
         for (state, title) in [
             (ProgramState::Working, "Working"),
             (ProgramState::Blocked, "Blocked"),
@@ -1977,7 +2167,7 @@ impl Workspace {
                         )
                     }))
             };
-            rows.push(
+            states.push(
                 row(format!("state-{title}"), title, "", theme)
                     .children(self.reset_setting_control(&format!("state-{title}"), theme, cx))
                     .child(cell(0, current.tabs))
@@ -1986,7 +2176,12 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        rows
+        vec![
+            settings_group(Some("In-App Notifications"), in_app, theme),
+            settings_group(Some("Program Activity"), activity, theme),
+            settings_group(Some("Each State"), states, theme),
+            settings_group(Some("System Notifications"), system, theme),
+        ]
     }
 
     fn hosts_section(
@@ -1995,7 +2190,7 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let mut rows = vec![self.indexed_field_row(
+        let client = vec![self.indexed_field_row(
             "client-label",
             "Client label",
             "Names this computer in `rex client ls`. Enter applies.",
@@ -2003,29 +2198,7 @@ impl Workspace {
             theme,
             cx,
         )];
-        rows.push(
-            div()
-                .flex()
-                .items_center()
-                .pt(px(16.))
-                .pb(px(4.))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(12.))
-                        .text_color(theme.text_muted)
-                        .child("Hosts, kept on the home server"),
-                )
-                .child(
-                    button("host-add", "Add Host…", true, theme).on_click(cx.listener(
-                        |ws, _, window, cx| {
-                            ws.commit_settings_fields(cx);
-                            ws.open_add_host(window, cx);
-                        },
-                    )),
-                )
-                .into_any_element(),
-        );
+        let mut hosts = Vec::new();
         for (index, host) in self.hosts.iter().enumerate() {
             let model = host.handle.snapshot();
             let status = match &model.connection {
@@ -2072,66 +2245,71 @@ impl Workspace {
             });
             let choose_id = id.clone();
             let forward_host = id.clone();
-            let mut line = row(format!("host-{index}"), &host.config.label, &detail, theme)
-                .child(preview)
-                .child(
-                    button(format!("host-forwards-{index}"), "Forwards…", false, theme).on_click(
-                        cx.listener(move |ws, _, window, cx| {
-                            ws.commit_settings_fields(cx);
-                            ws.open_host_list(
-                                super::ListKind::Forwards,
-                                Some(forward_host.clone()),
-                                window,
-                                cx,
-                            );
-                        }),
-                    ),
+            let mut line = row_with(
+                format!("host-{index}"),
+                Some(preview),
+                &host.config.label,
+                &detail,
+                theme,
+            )
+            .child(
+                button(format!("host-forwards-{index}"), "Forwards…", false, theme).on_click(
+                    cx.listener(move |ws, _, window, cx| {
+                        ws.commit_settings_fields(cx);
+                        ws.open_host_list(
+                            super::ListKind::Forwards,
+                            Some(forward_host.clone()),
+                            window,
+                            cx,
+                        );
+                    }),
+                ),
+            )
+            .child(
+                button(
+                    format!("host-icon-{index}"),
+                    if has_icon {
+                        "Change Icon…"
+                    } else {
+                        "Choose Icon…"
+                    },
+                    false,
+                    theme,
                 )
-                .child(
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    ws.choose_host_icon(choose_id.clone(), window, cx)
+                })),
+            )
+            .when(has_icon, |line| {
+                line.child(
                     button(
-                        format!("host-icon-{index}"),
-                        if has_icon {
-                            "Change Icon…"
-                        } else {
-                            "Choose Icon…"
-                        },
+                        format!("host-icon-clear-{index}"),
+                        "Clear Icon",
                         false,
                         theme,
                     )
-                    .on_click(cx.listener(move |ws, _, window, cx| {
-                        ws.choose_host_icon(choose_id.clone(), window, cx)
+                    .on_click(cx.listener(move |ws, _, _, cx| {
+                        ws.update_settings(
+                            |settings| {
+                                settings.host_icons.remove(&id);
+                            },
+                            cx,
+                        )
                     })),
                 )
-                .when(has_icon, |line| {
-                    line.child(
-                        button(
-                            format!("host-icon-clear-{index}"),
-                            "Clear Icon",
-                            false,
-                            theme,
-                        )
-                        .on_click(cx.listener(move |ws, _, _, cx| {
-                            ws.update_settings(
-                                |settings| {
-                                    settings.host_icons.remove(&id);
-                                },
-                                cx,
-                            )
-                        })),
-                    )
-                })
-                .child(arrow(
-                    format!("host-up-{index}"),
-                    "chevron-up",
-                    -1,
-                    index > 0,
-                ))
-                .child(arrow(
-                    format!("host-down-{index}"),
-                    "chevron-down",
-                    1,
-                    index + 1 < count,
-                ));
+            })
+            .child(arrow(
+                format!("host-up-{index}"),
+                "chevron-up",
+                -1,
+                index > 0,
+            ))
+            .child(arrow(
+                format!("host-down-{index}"),
+                "chevron-down",
+                1,
+                index + 1 < count,
+            ));
             if matches!(
                 model.connection,
                 crate::rex::host::Connection::Disconnected(_)
@@ -2159,10 +2337,29 @@ impl Workspace {
                     ),
                 );
             }
-            rows.push(line.into_any_element());
+            hosts.push(line.into_any_element());
         }
-        rows.extend(self.ssh_rows(page, theme, cx));
-        rows
+        hosts.push(
+            div()
+                .flex()
+                .justify_end()
+                .px(px(12.))
+                .py(px(8.))
+                .child(
+                    button("host-add", "Add Remote Host…", false, theme).on_click(cx.listener(
+                        |ws, _, window, cx| {
+                            ws.commit_settings_fields(cx);
+                            ws.open_add_host(window, cx);
+                        },
+                    )),
+                )
+                .into_any_element(),
+        );
+        vec![
+            settings_group(Some("Client Info"), client, theme),
+            settings_group(Some("Remote Hosts"), hosts, theme),
+            settings_group(Some("SSH"), self.ssh_rows(page, theme, cx), theme),
+        ]
     }
 
     pub(super) fn render_settings(
@@ -2179,13 +2376,13 @@ impl Workspace {
             card(self.setting_editor_rows(page, theme, cx))
         } else {
             match page.section {
-                Section::Interface => card(self.interface_section(theme, cx)),
+                Section::Interface => self.interface_section(theme, cx),
                 Section::Terminal => self.terminal_section(page, theme, cx),
-                Section::Notifications => card(self.notifications_section(theme, cx)),
-                Section::Hosts => card(self.hosts_section(page, theme, cx)),
+                Section::Notifications => self.notifications_section(theme, cx),
+                Section::Hosts => self.hosts_section(page, theme, cx),
                 Section::Server => card(self.server_section(theme, cx)),
-                Section::Integrations => card(self.integrations_section(theme, cx)),
-                Section::Developer => card(self.developer_section(page, theme, cx)),
+                Section::Integrations => self.integrations_section(theme, cx),
+                Section::Developer => self.developer_section(page, theme, cx),
                 Section::Shortcuts => {
                     let filter = page.shortcut_filter.read(cx).text().to_owned();
                     let mut rows = vec![

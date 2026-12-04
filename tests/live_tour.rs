@@ -5,6 +5,7 @@ mod common;
 
 use common::{Harness, Sessions};
 use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+use rexia::ui::workspace::SettingsSection;
 use rexia::{
     rex::host::{HostCommand, shell_layout},
     settings::{PaneHeaders, Settings, ToolbarBehavior, ToolbarLayout},
@@ -191,6 +192,26 @@ fn tour_of_the_main_surfaces() {
     h.press("escape");
     h.run("client.settings", Value::Null);
     h.screenshot("tour-settings");
+    click(&mut h, "setting-choice:tab-icon-color");
+    h.screenshot("tour-settings-choice");
+    h.press("escape");
+    for (section, name) in [
+        (SettingsSection::Notifications, "notifications"),
+        (SettingsSection::Terminal, "terminal"),
+        (SettingsSection::Hosts, "hosts"),
+    ] {
+        h.run("client.settings", Value::Null);
+        let window = h.window;
+        h.cx.update(|cx| {
+            window
+                .update(cx, |ws, window, cx| {
+                    ws.show_settings_section(section, window, cx)
+                })
+                .unwrap()
+        });
+        h.screenshot(&format!("tour-settings-{name}"));
+        h.press("escape");
+    }
     drop(h);
 
     let mut h = open(&address, &session, true);
