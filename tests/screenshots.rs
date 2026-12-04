@@ -1,6 +1,8 @@
 //! Renders rexia's views headlessly against a real Rex server and saves PNGs, so the
 //! interface can be checked without a display. Set REXIA_TEST_SERVER to a disposable
-//! server; images go to REXIA_SHOT_DIR (default target/screenshots).
+//! server; images go to REXIA_SHOT_DIR (default target/screenshots). REXIA_SHOT_THEMES,
+//! a comma-separated list of theme names, also renders the workspace in each theme and
+//! Settings › Themes.
 use gpui::{AppContext as _, HeadlessAppContext, px, size};
 use rexia::{
     noctalia,
@@ -10,7 +12,14 @@ use rexia::{
         host::{Connection, HostCommand, HostHandle, HostModel},
     },
     settings::{HostConfig, Settings},
-    ui::{fonts, icons::Assets, terminal::TerminalPane, theme::Theme, workspace::Workspace},
+    themes::ThemeChoice,
+    ui::{
+        fonts,
+        icons::Assets,
+        terminal::TerminalPane,
+        theme::Theme,
+        workspace::{SettingsSection, Workspace},
+    },
 };
 use serde_json::json;
 use std::{
@@ -200,6 +209,10 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
         return;
     };
     let theme = Theme::from_noctalia(&noctalia::load());
+    // REXIA_SHOT_SHELL runs that shell in every terminal instead of the login shell.
+    if let Ok(shell) = std::env::var("REXIA_SHOT_SHELL") {
+        rexia::rex::host::set_startup_command(Some(vec![shell]));
+    }
     // Build the scene with a separate connection, as another client would.
     let setup = HostHandle::spawn(
         Endpoint::parse(&address).unwrap(),
@@ -210,7 +223,7 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
         (m.connection == Connection::Connected).then_some(())
     });
     let mut sessions = Vec::new();
-    for label in ["rexia-notes", "rexia-build"] {
+    for label in ["dotfiles", "website", "rexia"] {
         let (reply, answer) = tokio::sync::oneshot::channel();
         setup.send(HostCommand::CreateSession {
             label: Some(label.into()),
@@ -230,7 +243,7 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
             session: s.clone(),
         })
         .collect();
-    let session = sessions[1].clone();
+    let session = sessions[2].clone();
     let first = wait_for(&setup, "terminal", |m| {
         (m.selected.as_deref() == Some(&session)).then_some(())?;
         m.view()?
@@ -243,27 +256,27 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
         &setup,
         "session.new_window",
         json!({"session_id": session, "window_label": "logs",
-        "layout": rexia::rex::host::shell_layout(), "focus": false}),
+        "layout": rexia::rex::host::shell_layout_for(true, None), "focus": false}),
     );
     let right = request(
         &setup,
         "session.new_split",
         json!({"session_id": session, "anchor_id": first,
-        "direction": "horizontal", "side": "after", "ratio": 0.55, "layout": rexia::rex::host::shell_layout()}),
+        "direction": "horizontal", "side": "after", "ratio": 0.55, "layout": rexia::rex::host::shell_layout_for(true, None)}),
     );
     let right = right["block_ids"][0].as_str().unwrap().to_owned();
     let below = request(
         &setup,
         "session.new_split",
         json!({"session_id": session, "anchor_id": right,
-        "direction": "vertical", "side": "after", "layout": rexia::rex::host::shell_layout()}),
+        "direction": "vertical", "side": "after", "layout": rexia::rex::host::shell_layout_for(true, None)}),
     );
     let below = below["block_ids"][0].as_str().unwrap().to_owned();
     request(
         &setup,
         "session.new_layer",
         json!({"session_id": session, "bounds": [0.56, 0.08, 0.38, 0.36],
-        "layout": rexia::rex::host::shell_layout()}),
+        "layout": rexia::rex::host::shell_layout_for(true, None)}),
     );
     request(
         &setup,
@@ -278,29 +291,35 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
                 .then_some(())
         });
     }
-    paste_and_run(
-        &setup,
-        &session,
-        &first,
-        "printf '\\033[1;32mrexia\\033[0m · a Rex client for Linux\\n'",
-    );
+    // REXIA_SHOT_LOG_REPO puts a repository's recent history in the first pane, from
+    // REXIA_SHOT_LOG_REV or HEAD.
+    let first_line = match std::env::var("REXIA_SHOT_LOG_REPO") {
+        Ok(repo) => {
+            let rev = std::env::var("REXIA_SHOT_LOG_REV").unwrap_or_else(|_| "HEAD".into());
+            format!(
+                "printf '\\033[H\\033[2J'; git -C '{repo}' --no-pager log -n 30 --format='%C(yellow)%h%C(reset) %<(44,trunc)%s' {rev}"
+            )
+        }
+        Err(_) => "printf '\\033[1;32mrexia\\033[0m · a Rex client for Linux\\n'".into(),
+    };
+    paste_and_run(&setup, &session, &first, &first_line);
     // Status records belong to the process that reported them, so the reporters stay alive.
-    paste_and_run(
-        &setup,
-        &session,
-        &right,
-        "sh -c 'printf \"\\033]7501;state=blocked:kind=question:app=claude\\033\\\\\\\\\"; sleep 120'",
-    );
-    paste_and_run(
-        &setup,
-        &session,
-        &below,
-        "sh -c 'printf \"\\033]7501;state=working:app=cargo\\033\\\\\\\\\"; sleep 120'",
-    );
+    // REXIA_SHOT_PROGRAMS runs `claude` and `cargo` from the server's PATH instead, such as
+    // stand-ins that report the same way and print something to look at.
+    let (asking, working) = if std::env::var_os("REXIA_SHOT_PROGRAMS").is_some() {
+        ("claude".to_owned(), "cargo".to_owned())
+    } else {
+        (
+            "sh -c 'printf \"\\033]7501;state=blocked:kind=question:app=claude\\033\\\\\\\\\"; sleep 120'".to_owned(),
+            "sh -c 'printf \"\\033]7501;state=working:app=cargo\\033\\\\\\\\\"; sleep 120'".to_owned(),
+        )
+    };
+    paste_and_run(&setup, &session, &right, &asking);
+    paste_and_run(&setup, &session, &below, &working);
     let settings = Settings {
         hosts: vec![HostConfig {
             id: "test".into(),
-            label: "flareon".into(),
+            label: "workstation".into(),
             endpoint: address.clone(),
         }],
         last_session: Some(session.clone()),
@@ -381,4 +400,73 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
     let path = shot_dir().join("workspace.png");
     image.save(&path).unwrap();
     println!("saved {}", path.display());
+
+    let themes = std::env::var("REXIA_SHOT_THEMES").unwrap_or_default();
+    let themes: Vec<&str> = themes
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    let capture = |cx: &mut HeadlessAppContext, name: &str| {
+        // Panes take a new theme from their stream, so give them a moment to redraw.
+        for _ in 0..6 {
+            cx.update(|cx| {
+                workspace
+                    .update(cx, |ws, window, cx| {
+                        ws.sync(window, cx);
+                        window.refresh();
+                    })
+                    .unwrap()
+            });
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        let image = cx.capture_screenshot(window.into()).unwrap();
+        let path = shot_dir().join(format!("{name}.png"));
+        image.save(&path).unwrap();
+        println!("saved {}", path.display());
+    };
+    let choose = |cx: &mut HeadlessAppContext, choice: ThemeChoice| {
+        cx.update(|cx| {
+            workspace
+                .update(cx, |ws, _, cx| {
+                    ws.update_settings(|s| s.themes = choice, cx)
+                })
+                .unwrap()
+        });
+    };
+    for name in &themes {
+        assert!(
+            rexia::themes::find(name).is_some(),
+            "no theme called {name}"
+        );
+        choose(
+            &mut cx,
+            ThemeChoice {
+                interface: Some((*name).into()),
+                terminal: Some((*name).into()),
+            },
+        );
+        let file = name.to_lowercase().replace(' ', "-");
+        capture(&mut cx, &format!("workspace-{file}"));
+    }
+    if let Some(first) = themes.first() {
+        // Settings › Themes with the terminal on a theme and the interface on Noctalia.
+        choose(
+            &mut cx,
+            ThemeChoice {
+                interface: None,
+                terminal: Some((*first).into()),
+            },
+        );
+        cx.update(|cx| {
+            workspace
+                .update(cx, |ws, window, cx| {
+                    ws.open_settings(window, cx);
+                    ws.show_settings_section(SettingsSection::Themes, window, cx);
+                })
+                .unwrap()
+        });
+        capture(&mut cx, "settings-themes");
+    }
 }
