@@ -2304,22 +2304,6 @@ impl Workspace {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn paths_split_and_quote_for_shells() {
-        assert_eq!(split_path("~/dev/re"), ("~/dev".into(), "re".into()));
-        assert_eq!(split_path("/et"), ("/".into(), "et".into()));
-        assert_eq!(split_path("src"), ("".into(), "src".into()));
-        assert_eq!(split_path("~"), ("~".into(), "".into()));
-        assert_eq!(shell_quote("~/dev/rexia"), "~/dev/rexia");
-        assert_eq!(shell_quote("/tmp/my dir"), "'/tmp/my dir'");
-        assert_eq!(shell_quote("it's"), "'it'\\''s'");
-    }
-}
-
 /// Host `id` from the home server's list with a new label and address, keeping its other
 /// fields.
 async fn edited_host(
@@ -2342,4 +2326,20 @@ async fn edited_host(
         fields.remove("source");
     }
     Ok(host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_split_and_quote_for_shells() {
+        assert_eq!(split_path("~/dev/re"), ("~/dev".into(), "re".into()));
+        assert_eq!(split_path("/et"), ("/".into(), "et".into()));
+        assert_eq!(split_path("src"), ("".into(), "src".into()));
+        assert_eq!(split_path("~"), ("~".into(), "".into()));
+        assert_eq!(shell_quote("~/dev/rexia"), "~/dev/rexia");
+        assert_eq!(shell_quote("/tmp/my dir"), "'/tmp/my dir'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
 }

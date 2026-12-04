@@ -102,66 +102,6 @@ fn load_image(path: &Path) -> Result<HostImage> {
     Ok(HostImage { still, animated })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use image::{Delay, Rgba, codecs::gif::GifEncoder};
-
-    #[test]
-    fn host_icons_keep_gif_frames_only_for_playback() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("host.gif");
-        let mut gif = GifEncoder::new(File::create(&path).unwrap());
-        for (rgba, ms) in [([255, 0, 0, 255], 50), ([0, 0, 255, 255], 120)] {
-            gif.encode_frame(Frame::from_parts(
-                RgbaImage::from_pixel(128, 64, Rgba(rgba)),
-                0,
-                0,
-                Delay::from_numer_denom_ms(ms, 1),
-            ))
-            .unwrap();
-        }
-        drop(gif);
-        let artwork = load_image(&path).unwrap();
-        let playback = artwork.source(true);
-        let still = artwork.source(false);
-        assert_eq!(playback.frame_count(), 2);
-        assert_eq!(still.frame_count(), 1);
-        assert_eq!(still.as_bytes(0), playback.as_bytes(0));
-        assert_eq!(&still.as_bytes(0).unwrap()[..4], &[0, 0, 255, 255]);
-        assert_eq!(&playback.as_bytes(1).unwrap()[..4], &[255, 0, 0, 255]);
-        assert_eq!(playback.size(0).width.0, 64);
-        assert_eq!(playback.size(0).height.0, 32);
-        assert_eq!(
-            Duration::from(playback.delay(1)),
-            Duration::from_millis(120)
-        );
-    }
-
-    #[test]
-    fn host_icons_save_local_paths_and_validate_static_images() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("host.png");
-        RgbaImage::from_pixel(16, 16, Rgba([80, 120, 180, 255]))
-            .save(&path)
-            .unwrap();
-        let image = load_image(&path).unwrap();
-        assert!(Arc::ptr_eq(&image.source(true), &image.source(false)));
-
-        let settings_path = directory.path().join("settings.toml");
-        let mut settings = crate::settings::Settings::default();
-        settings
-            .host_icons
-            .insert("host:stored-id".into(), path.clone());
-        settings.save(&settings_path).unwrap();
-        let loaded = crate::settings::Settings::load(&settings_path).unwrap();
-        assert_eq!(loaded.host_icons, settings.host_icons);
-        assert!(load_image(&settings_path).is_err());
-        assert!(load_image(directory.path()).is_err());
-        assert!(load_image(&directory.path().join("missing.gif")).is_err());
-    }
-}
-
 fn bgra_icon(image: RgbaImage) -> RgbaImage {
     let mut icon = image::DynamicImage::ImageRgba8(image)
         .thumbnail(ICON_PIXELS, ICON_PIXELS)
@@ -255,5 +195,65 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{Delay, Rgba, codecs::gif::GifEncoder};
+
+    #[test]
+    fn host_icons_keep_gif_frames_only_for_playback() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("host.gif");
+        let mut gif = GifEncoder::new(File::create(&path).unwrap());
+        for (rgba, ms) in [([255, 0, 0, 255], 50), ([0, 0, 255, 255], 120)] {
+            gif.encode_frame(Frame::from_parts(
+                RgbaImage::from_pixel(128, 64, Rgba(rgba)),
+                0,
+                0,
+                Delay::from_numer_denom_ms(ms, 1),
+            ))
+            .unwrap();
+        }
+        drop(gif);
+        let artwork = load_image(&path).unwrap();
+        let playback = artwork.source(true);
+        let still = artwork.source(false);
+        assert_eq!(playback.frame_count(), 2);
+        assert_eq!(still.frame_count(), 1);
+        assert_eq!(still.as_bytes(0), playback.as_bytes(0));
+        assert_eq!(&still.as_bytes(0).unwrap()[..4], &[0, 0, 255, 255]);
+        assert_eq!(&playback.as_bytes(1).unwrap()[..4], &[255, 0, 0, 255]);
+        assert_eq!(playback.size(0).width.0, 64);
+        assert_eq!(playback.size(0).height.0, 32);
+        assert_eq!(
+            Duration::from(playback.delay(1)),
+            Duration::from_millis(120)
+        );
+    }
+
+    #[test]
+    fn host_icons_save_local_paths_and_validate_static_images() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("host.png");
+        RgbaImage::from_pixel(16, 16, Rgba([80, 120, 180, 255]))
+            .save(&path)
+            .unwrap();
+        let image = load_image(&path).unwrap();
+        assert!(Arc::ptr_eq(&image.source(true), &image.source(false)));
+
+        let settings_path = directory.path().join("settings.toml");
+        let mut settings = crate::settings::Settings::default();
+        settings
+            .host_icons
+            .insert("host:stored-id".into(), path.clone());
+        settings.save(&settings_path).unwrap();
+        let loaded = crate::settings::Settings::load(&settings_path).unwrap();
+        assert_eq!(loaded.host_icons, settings.host_icons);
+        assert!(load_image(&settings_path).is_err());
+        assert!(load_image(directory.path()).is_err());
+        assert!(load_image(&directory.path().join("missing.gif")).is_err());
     }
 }
