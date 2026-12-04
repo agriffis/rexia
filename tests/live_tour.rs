@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Harness, Sessions};
+use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
 use rexia::{
     rex::host::{HostCommand, shell_layout},
     settings::{PaneHeaders, Settings, ToolbarBehavior, ToolbarLayout},
@@ -121,6 +122,23 @@ fn split_scene(h: &mut Harness, session: &str) -> Vec<String> {
     blocks
 }
 
+fn click(h: &mut Harness, key: &str) {
+    let at = h.wait_ui(key, |ws| ws.element_bounds(key)).center();
+    h.input(PlatformInput::MouseDown(MouseDownEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    }));
+    h.input(PlatformInput::MouseUp(MouseUpEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    }));
+}
+
 fn open(address: &str, session: &str, minimal: bool) -> Harness {
     let mut settings: Settings = common::test_settings(address, session);
     if minimal {
@@ -164,4 +182,15 @@ fn tour_of_the_main_surfaces() {
         (m.view()?.active_window()?.panes().len() == 4).then_some(())
     });
     h.screenshot("tour-minimal");
+
+    // The sidebar's foot adds a host and a session, as Rex's does.
+    click(&mut h, "sidebar-add-host");
+    h.wait_ui("the Add Host dialog", |ws| ws.has_dialog().then_some(()));
+    h.press("escape");
+    let before = h.host.snapshot().sessions.len();
+    click(&mut h, "sidebar-new-session");
+    let created = h.wait("a new session", |m| {
+        (m.sessions.len() > before).then(|| m.selected.clone())?
+    });
+    sessions.track(created);
 }

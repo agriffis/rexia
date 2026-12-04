@@ -25,6 +25,7 @@ icons![
     "clipboard",
     "command",
     "copy",
+    "copy-plus",
     "device-desktop",
     "dots",
     "eye",
@@ -58,6 +59,7 @@ icons![
     "trash",
     "volume-off",
     "world",
+    "world-plus",
     "x",
 ];
 

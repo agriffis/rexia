@@ -3107,11 +3107,18 @@ impl Render for Workspace {
         };
         let sidebar_width = self.sidebar_width();
         let sidebar = if sidebar_drawn {
-            let content = if activity_only {
+            let list = if activity_only {
                 self.render_sidebar_activity(false, &theme, cx)
             } else {
                 self.render_sidebar(&model, window, &theme, cx)
             };
+            let content = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(list)
+                .child(self.render_sidebar_footer(&theme, cx));
             let side_bar = if layout.vertical() && shown {
                 Some(self.render_side_toolbar(session_label, &theme, cx))
             } else {

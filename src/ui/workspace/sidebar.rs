@@ -1,7 +1,11 @@
 use super::Workspace;
 use crate::{
     rex::host::{Connection, HostCommand},
-    ui::{components::dot, icons::icon, theme::Theme},
+    ui::{
+        components::{dot, small_icon_button},
+        icons::icon,
+        theme::Theme,
+    },
 };
 use gpui::{
     AnyElement, Bounds, Context, Div, ElementId, Pixels, Role, SharedString, Stateful, Toggled,
@@ -290,6 +294,34 @@ impl Workspace {
             choices = choices.child(div().flex().items_center().child(checked).child(solo));
         }
         choices
+    }
+
+    /// The buttons along the sidebar's foot, as Rex's: a new session and a new host.
+    pub(super) fn render_sidebar_footer(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, name: &'static str| {
+            small_icon_button(id, name, theme.text_muted, theme, |_, _, _| {})
+                .size(px(26.))
+                .relative()
+                .child(self.track_bounds(id.into(), cx))
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_end()
+            .gap(px(2.))
+            .h(px(36.))
+            .px(px(10.))
+            .child(
+                button("sidebar-new-session", "copy-plus")
+                    .tooltip(self.tip("session.new", None))
+                    .on_click(cx.listener(|ws, _, _, cx| ws.new_session(ws.active, cx))),
+            )
+            .child(
+                button("sidebar-add-host", "world-plus")
+                    .tooltip(self.tip("client.host.add", None))
+                    .on_click(cx.listener(|ws, _, window, cx| ws.open_add_host(window, cx))),
+            )
     }
 
     pub(super) fn sidebar_scroll(
