@@ -912,7 +912,7 @@ impl Workspace {
     }
 
     /// A button showing the current option that opens a menu of them all.
-    fn choice_menu<T: Copy + PartialEq + 'static>(
+    pub(super) fn choice_menu<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
         options: &[(T, SharedString)],
@@ -2096,7 +2096,7 @@ impl Workspace {
             named.push((SelectionColor::Keep, "Keep program colors"));
         }
         let buttons = named.into_iter().map(|(value, label)| {
-            button(format!("{id}-{label}"), label, value == current, theme).on_click(
+            segment(format!("{id}-{label}"), label, value == current, theme).on_click(
                 cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
             )
         });
@@ -2138,7 +2138,7 @@ impl Workspace {
             (HighlightColor::Text, "Text"),
         ];
         let buttons = named.into_iter().map(|(value, label)| {
-            button(format!("highlight-{label}"), label, value == current, theme).on_click(
+            segment(format!("highlight-{label}"), label, value == current, theme).on_click(
                 cx.listener(move |ws, _, _, cx| {
                     ws.update_settings(|s| s.interface.highlight_color = value, cx)
                 }),

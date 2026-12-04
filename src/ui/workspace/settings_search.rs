@@ -9,8 +9,8 @@ use crate::{
     ui::{input::InputEvent, theme::Theme},
 };
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, Focusable, IntoElement, ParentElement, Styled,
-    Window, div, prelude::*, px,
+    AnyElement, ClipboardItem, Context, Entity, Focusable, IntoElement, ParentElement,
+    SharedString, Styled, Window, div, prelude::*, px,
 };
 use serde_json::{Value, json};
 
@@ -273,7 +273,23 @@ impl Workspace {
             return None;
         }
         Some(
-            preferences::button(format!("reset-{id}"), "Reset", false, theme)
+            // A quiet icon, as resetting is a step back rather than a choice on the row.
+            div()
+                .id(SharedString::from(format!("reset-{id}")))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(22.))
+                .rounded(theme.radius())
+                .cursor_pointer()
+                .hover(|d| d.bg(theme.overlay(0.08)))
+                .tooltip(crate::ui::components::tooltip("Reset", None))
+                .child(
+                    crate::ui::icons::icon("arrow-back-up")
+                        .size(px(14.))
+                        .text_color(theme.text_muted),
+                )
                 .relative()
                 .child(self.track_bounds(format!("setting-reset:{id}"), cx))
                 .on_click(cx.listener(move |ws, _, _, cx| {

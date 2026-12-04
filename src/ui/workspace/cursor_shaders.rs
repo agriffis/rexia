@@ -1,9 +1,6 @@
 //! Settings › Terminal › Cursor's shader rows, their preview, and the Enable Cursor
 //! Shaders and Change Cursor Shader actions.
-use super::{
-    Workspace,
-    preferences::{button, row},
-};
+use super::{Workspace, preferences::row};
 use crate::{
     settings::CursorShader,
     ui::{
@@ -13,7 +10,8 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, Bounds, Context, FocusHandle, Hsla, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, Styled, Window, canvas, div, fill, point, prelude::*, px, size,
+    ParentElement, Pixels, SharedString, Styled, Window, canvas, div, fill, point, prelude::*, px,
+    size,
 };
 use std::{cell::Cell, rc::Rc, time::Instant};
 
@@ -163,28 +161,24 @@ impl Workspace {
             return rows;
         }
         let current = t.cursor_shader;
-        let buttons = CursorShader::ALL.map(|shader| {
-            button(
-                format!("cursor-shader-{}", shader.title()),
-                shader.title(),
-                shader == current,
-                theme,
-            )
-            .on_click(cx.listener(move |ws, _, _, cx| ws.choose_cursor_shader(shader, cx)))
-        });
+        let shaders: Vec<_> = CursorShader::ALL
+            .iter()
+            .map(|shader| (*shader, SharedString::from(shader.title())))
+            .collect();
         rows.push(
             row("cursor-shader", "Shader", current.description(), theme)
+                .child(self.choice_menu(
+                    "cursor-shader",
+                    &shaders,
+                    current,
+                    |s, shader| {
+                        s.terminal.cursor_shaders = true;
+                        s.terminal.cursor_shader = shader;
+                    },
+                    theme,
+                    cx,
+                ))
                 .children(self.reset_setting_control("cursor-shader", theme, cx))
-                .into_any_element(),
-        );
-        rows.push(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(6.))
-                .px(px(12.))
-                .pb(px(8.))
-                .children(buttons)
                 .into_any_element(),
         );
         rows.push(self.shader_preview_element(theme, cx));
