@@ -240,9 +240,11 @@ async fn run(
         };
         match upstream_port {
             Ok(upstream) => {
-                url.set_host(Some(LOCAL_HOST)).expect("fixed IPv4 host");
-                url.set_port(Some(if listener.is_some() { port } else { upstream }))
-                    .expect("HTTP(S) URL");
+                let opened_port = if listener.is_some() { port } else { upstream };
+                if !keeps_localhost(&url, opened_port) {
+                    url.set_host(Some(LOCAL_HOST)).expect("fixed IPv4 host");
+                }
+                url.set_port(Some(opened_port)).expect("HTTP(S) URL");
                 let _ = ready.send(Ok(url));
                 if let Some(listener) = listener {
                     let upstream = (std::net::Ipv4Addr::LOCALHOST, upstream).into();
@@ -264,6 +266,19 @@ async fn run(
     }
 }
 
+/// Whether the opened URL can keep the link's `localhost` host. The forward
+/// listens on 127.0.0.1 only, and a browser tries ::1 first for `localhost`,
+/// so a local program on [::1] at the same port would answer instead.
+fn keeps_localhost(url: &Url, port: u16) -> bool {
+    let named =
+        matches!(url.host(), Some(Host::Domain(name)) if name.eq_ignore_ascii_case("localhost"));
+    named
+        && !matches!(
+            std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse
+        )
+}
+
 fn invalid_address() -> StartError {
     StartError::Other("Rex did not report a loopback address for the forward".into())
 }
@@ -281,5 +296,30 @@ async fn stop(child: &mut Child) {
         .is_err()
     {
         let _ = child.kill().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_localhost_only_when_the_link_says_localhost_and_ipv6_is_free() {
+        let localhost = Url::parse("http://LocalHost:3000/app").unwrap();
+        let numeric = Url::parse("http://127.0.0.1:3000/app").unwrap();
+        let Ok(occupied) = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0)) else {
+            eprintln!("skipped: no IPv6 loopback");
+            return;
+        };
+        let busy = occupied.local_addr().unwrap().port();
+        let free = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+
+        assert!(keeps_localhost(&localhost, free));
+        assert!(!keeps_localhost(&numeric, free));
+        assert!(!keeps_localhost(&localhost, busy));
     }
 }
