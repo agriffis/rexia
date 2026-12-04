@@ -1,0 +1,14 @@
+# The shell the showcase panes run: a short colored prompt, and the sample project.
+# setup.sh writes program configs under ~, so only run with the launcher's own home.
+if [ -z "$SHOWCASE_PATH" ]; then
+  echo "Start this through the launcher tests/showcase.rs writes." >&2
+  return
+fi
+# The system's bashrc may have reset PATH; the launcher passes the one to use.
+export PATH="$SHOWCASE_PATH"
+# shellcheck source=tests/fixtures/showcase/setup.sh
+. "$(dirname "${BASH_SOURCE[0]}")/setup.sh"
+cd ~/tidepool || exit
+PS1='\[\e[36m\]\w\[\e[0m\] \[\e[35m\]❯\[\e[0m\] '
+export LS_COLORS='di=34:ln=36:ex=32:*.md=33:*.json=35:*.py=32:*.rs=31'
+export EDITOR=nvim PAGER=cat GIT_PAGER=cat
