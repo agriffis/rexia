@@ -297,7 +297,7 @@ fn workspace_shows_sessions_tabs_splits_and_floating_panes() {
         Ok(repo) => {
             let rev = std::env::var("REXIA_SHOT_LOG_REV").unwrap_or_else(|_| "HEAD".into());
             format!(
-                "printf '\\033[H\\033[2J'; git -C '{repo}' --no-pager log -n 30 --format='%C(yellow)%h%C(reset) %<(44,trunc)%s' {rev}"
+                "printf '\\033[H\\033[2J'; git -C '{repo}' --no-pager log -n 22 --format='%C(yellow)%h%C(reset) %<(44,trunc)%s' {rev}"
             )
         }
         Err(_) => "printf '\\033[1;32mrexia\\033[0m · a Rex client for Linux\\n'".into(),
