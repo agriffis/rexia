@@ -237,6 +237,8 @@ pub enum Dialog {
     AddHost {
         label: Entity<TextInput>,
         address: Entity<TextInput>,
+        /// The ID of the host on the home server being edited, or `None` to add one.
+        editing: Option<String>,
         error: Option<String>,
         _subscriptions: [Subscription; 2],
     },
@@ -1426,9 +1428,38 @@ impl Workspace {
         self.overlay = Some(Overlay::Dialog(Dialog::AddHost {
             label,
             address,
+            editing: None,
             error: None,
             _subscriptions: subscriptions,
         }));
+        cx.notify();
+    }
+
+    /// The Add Host dialog filled in with host `index`, saving over its entry on the home
+    /// server, `id`.
+    pub fn open_edit_host(
+        &mut self,
+        index: usize,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(host) = self.hosts.get(index) else {
+            return;
+        };
+        let (name, endpoint) = (host.config.label.clone(), host.config.endpoint.clone());
+        self.open_add_host(window, cx);
+        if let Some(Overlay::Dialog(Dialog::AddHost {
+            label,
+            address,
+            editing,
+            ..
+        })) = &mut self.overlay
+        {
+            label.update(cx, |input, cx| input.set_text(name, cx));
+            address.update(cx, |input, cx| input.set_text(endpoint, cx));
+            *editing = Some(id);
+        }
         cx.notify();
     }
 
@@ -1436,6 +1467,7 @@ impl Workspace {
         let Some(Overlay::Dialog(Dialog::AddHost {
             label,
             address,
+            editing,
             error,
             ..
         })) = &mut self.overlay
@@ -1456,14 +1488,23 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let editing = editing.clone();
         let home = self.hosts[self.home()].handle.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = home
-                .request(
-                    "hosts.put",
-                    json!({"host": {"label": name, "endpoints": [target]}}),
-                )
-                .await;
+            let result = match editing {
+                None => {
+                    home.request(
+                        "hosts.put",
+                        json!({"host": {"label": name, "endpoints": [target]}}),
+                    )
+                    .await
+                }
+                // Replace only the name and address, so the rest of the entry survives.
+                Some(id) => match edited_host(&home, &id, &name, &target).await {
+                    Ok(host) => home.request("hosts.put", json!({ "host": host })).await,
+                    Err(message) => Err(message),
+                },
+            };
             let _ = this.update_in(cx, |ws, window, cx| match result {
                 Ok(_) => ws.close_overlay(window, cx),
                 Err(message) => {
@@ -2087,13 +2128,18 @@ impl Workspace {
             Dialog::AddHost {
                 label,
                 address,
+                editing,
                 error,
                 ..
             } => div()
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(heading("Add Remote Host".into()))
+                .child(heading(if editing.is_some() {
+                    "Edit Remote Host".into()
+                } else {
+                    "Add Remote Host".into()
+                }))
                 .child(
                     div()
                         .text_size(px(12.))
@@ -2117,9 +2163,18 @@ impl Workspace {
                     button("host-cancel", "Cancel".into(), None, false)
                         .on_click(cx.listener(|ws, _, window, cx| ws.close_overlay(window, cx)))
                         .into_any_element(),
-                    button("host-add", "Add Host".into(), Some(theme.primary), false)
-                        .on_click(cx.listener(|ws, _, window, cx| ws.submit_add_host(window, cx)))
-                        .into_any_element(),
+                    button(
+                        "host-add",
+                        if editing.is_some() {
+                            "Save".into()
+                        } else {
+                            "Add Host".into()
+                        },
+                        Some(theme.primary),
+                        false,
+                    )
+                    .on_click(cx.listener(|ws, _, window, cx| ws.submit_add_host(window, cx)))
+                    .into_any_element(),
                 ]))
                 .into_any_element(),
             Dialog::Shortcut { action, title, .. } => div()
@@ -2263,4 +2318,28 @@ mod tests {
         assert_eq!(shell_quote("/tmp/my dir"), "'/tmp/my dir'");
         assert_eq!(shell_quote("it's"), "'it'\\''s'");
     }
+}
+
+/// Host `id` from the home server's list with a new label and address, keeping its other
+/// fields.
+async fn edited_host(
+    home: &crate::rex::host::HostHandle,
+    id: &str,
+    label: &str,
+    address: &str,
+) -> Result<Value, String> {
+    let list = home.request("hosts.list", json!({})).await?;
+    let mut host = list["hosts"]
+        .as_array()
+        .and_then(|hosts| hosts.iter().find(|host| host["id"] == id))
+        .cloned()
+        .ok_or_else(|| "This host is no longer on the home server".to_owned())?;
+    host["label"] = json!(label);
+    host["endpoints"] = json!([address]);
+    // The server sets these itself.
+    if let Some(fields) = host.as_object_mut() {
+        fields.remove("updated_at");
+        fields.remove("source");
+    }
+    Ok(host)
 }

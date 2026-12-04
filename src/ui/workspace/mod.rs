@@ -262,6 +262,8 @@ pub struct Workspace {
     settings_choice: Option<&'static str>,
     /// The Settings slider being dragged.
     slider_drag: Option<preferences::SliderDrag>,
+    /// A host being dragged in Settings: where it was, and where it would drop.
+    host_drag: Option<(usize, usize)>,
     sessions_scroll: gpui::ScrollHandle,
     sidebar_scroll_target: Option<String>,
     sidebar_scroll_pending: bool,
@@ -492,6 +494,7 @@ impl Workspace {
             host_filter_open: false,
             settings_choice: None,
             slider_drag: None,
+            host_drag: None,
             sessions_scroll: gpui::ScrollHandle::new(),
             sidebar_scroll_target: None,
             sidebar_scroll_pending: false,
@@ -546,13 +549,21 @@ impl Workspace {
             .collect();
         let active_id = self.hosts[self.active].config.id.clone();
         let before = self.hosts.len();
+        // A host whose address changed connects anew, so its old connection goes.
         self.hosts.retain(|h| {
-            h.server_id
-                .as_ref()
-                .is_none_or(|id| listed.iter().any(|(listed, _, _)| listed == id))
+            h.server_id.as_ref().is_none_or(|id| {
+                listed
+                    .iter()
+                    .any(|(listed, _, endpoint)| listed == id && *endpoint == h.config.endpoint)
+            })
         });
         for (id, label, endpoint) in listed {
-            if self.hosts.iter().any(|h| h.server_id.as_ref() == Some(&id)) {
+            if let Some(host) = self
+                .hosts
+                .iter_mut()
+                .find(|h| h.server_id.as_ref() == Some(&id))
+            {
+                host.config.label = label;
                 continue;
             }
             let config = HostConfig {
@@ -591,6 +602,11 @@ impl Workspace {
                 .handle
                 .send(HostCommand::Visible(true));
         }
+    }
+
+    /// The hosts' labels, in the order the sidebar and Settings list them.
+    pub fn host_labels(&self) -> Vec<String> {
+        self.hosts.iter().map(|h| h.config.label.clone()).collect()
     }
 
     pub fn host(&self) -> &HostEntry {

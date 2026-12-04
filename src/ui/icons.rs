@@ -33,6 +33,7 @@ icons![
     "eye",
     "file-code",
     "folder",
+    "grip-vertical",
     "help-circle",
     "key",
     "keyboard",

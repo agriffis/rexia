@@ -1308,6 +1308,15 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Where a dragged host would land: after every other row whose middle is above `y`.
+    fn host_drop_index(&self, from: usize, y: Pixels) -> usize {
+        (0..self.hosts.len())
+            .filter(|index| *index != from)
+            .filter_map(|index| self.element_bounds(&format!("settings-host:{index}")))
+            .filter(|row| row.center().y < y)
+            .count()
+    }
+
     /// Set the dragged slider's setting from the pointer's position along its track.
     fn slide_to(&mut self, drag: SliderDrag, x: Pixels, cx: &mut Context<Self>) {
         let Some(bounds) = self.element_bounds(&format!("slider:{}", drag.id)) else {
@@ -2440,7 +2449,14 @@ impl Workspace {
             cx,
         )];
         let mut hosts = Vec::new();
-        for (index, host) in self.hosts.iter().enumerate() {
+        // While a host is dragged, the rows show the order it would drop into.
+        let mut order: Vec<usize> = (0..self.hosts.len()).collect();
+        if let Some((from, over)) = self.host_drag {
+            let dragged = order.remove(from);
+            order.insert(over.min(order.len()), dragged);
+        }
+        for index in order {
+            let host = &self.hosts[index];
             let model = host.handle.snapshot();
             let status = match &model.connection {
                 crate::rex::host::Connection::Connected => "Connected".to_owned(),
@@ -2459,23 +2475,6 @@ impl Workspace {
             } else {
                 format!("{endpoint} · {status}")
             };
-            let count = self.hosts.len();
-            let arrow = |id: String, name: &'static str, by: isize, enabled: bool| {
-                div()
-                    .id(SharedString::from(id))
-                    .p(px(4.))
-                    .rounded(theme.radius_small())
-                    .when(enabled, |d| {
-                        d.cursor_pointer()
-                            .hover(|d| d.bg(theme.overlay(0.08)))
-                            .on_click(cx.listener(move |ws, _, _, cx| ws.move_host(index, by, cx)))
-                    })
-                    .child(icon(name).size(px(14.)).text_color(if enabled {
-                        theme.text_muted
-                    } else {
-                        theme.overlay(0.2)
-                    }))
-            };
             let id = host.config.id.clone();
             let has_icon = self.settings.host_icons.contains_key(&id);
             let preview = self.host_icon(&id, false).unwrap_or_else(|| {
@@ -2486,13 +2485,48 @@ impl Workspace {
             });
             let choose_id = id.clone();
             let forward_host = id.clone();
+            let dragged = self.host_drag.is_some_and(|(from, _)| from == index);
+            let grip = div()
+                .id(SharedString::from(format!("host-grip-{index}")))
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(16.))
+                .h(px(24.))
+                .relative()
+                .cursor_grab()
+                .child(
+                    icon("grip-vertical")
+                        .size(px(14.))
+                        .text_color(theme.text_muted),
+                )
+                .child(self.track_bounds(format!("host-grip:{index}"), cx))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |ws, _, _, cx| {
+                        cx.stop_propagation();
+                        ws.commit_settings_fields(cx);
+                        ws.host_drag = Some((index, index));
+                        cx.notify();
+                    }),
+                );
+            let leading = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(grip)
+                .child(preview)
+                .into_any_element();
             let mut line = row_with(
                 format!("host-{index}"),
-                Some(preview),
+                Some(leading),
                 &host.config.label,
                 &detail,
                 theme,
             )
+            .relative()
+            .when(dragged, |d| d.bg(theme.overlay(0.08)))
+            .child(self.track_bounds(format!("settings-host:{index}"), cx))
             .child(
                 button(format!("host-forwards-{index}"), "Forwards…", false, theme).on_click(
                     cx.listener(move |ws, _, window, cx| {
@@ -2538,19 +2572,7 @@ impl Workspace {
                         )
                     })),
                 )
-            })
-            .child(arrow(
-                format!("host-up-{index}"),
-                "chevron-up",
-                -1,
-                index > 0,
-            ))
-            .child(arrow(
-                format!("host-down-{index}"),
-                "chevron-down",
-                1,
-                index + 1 < count,
-            ));
+            });
             if matches!(
                 model.connection,
                 crate::rex::host::Connection::Disconnected(_)
@@ -2562,6 +2584,17 @@ impl Workspace {
             }
             if let Some(id) = host.server_id.clone() {
                 let label = host.config.label.clone();
+                line = line.child(
+                    button(format!("host-edit-{index}"), "Edit…", false, theme).on_click(
+                        cx.listener({
+                            let id = id.clone();
+                            move |ws, _, window, cx| {
+                                ws.commit_settings_fields(cx);
+                                ws.open_edit_host(index, id.clone(), window, cx);
+                            }
+                        }),
+                    ),
+                );
                 line = line.child(
                     button(format!("host-remove-{index}"), "Remove", false, theme).on_click(
                         cx.listener(move |ws, _, window, cx| {
@@ -2704,6 +2737,17 @@ impl Workspace {
             .flex()
             .size_full()
             .on_mouse_move(cx.listener(|ws, event: &gpui::MouseMoveEvent, _, cx| {
+                if let Some((from, over)) = ws.host_drag {
+                    if event.pressed_button != Some(gpui::MouseButton::Left) {
+                        ws.host_drag = None;
+                    } else {
+                        let target = ws.host_drop_index(from, event.position.y);
+                        if target != over {
+                            ws.host_drag = Some((from, target));
+                        }
+                    }
+                    cx.notify();
+                }
                 if let Some(drag) = ws.slider_drag {
                     if event.pressed_button == Some(gpui::MouseButton::Left) {
                         ws.slide_to(drag, event.position.x, cx);
@@ -2714,7 +2758,13 @@ impl Workspace {
             }))
             .on_mouse_up(
                 gpui::MouseButton::Left,
-                cx.listener(|ws, _, _, _| ws.slider_drag = None),
+                cx.listener(|ws, _, _, cx| {
+                    ws.slider_drag = None;
+                    if let Some((from, over)) = ws.host_drag.take() {
+                        ws.move_host(from, over as isize - from as isize, cx);
+                        cx.notify();
+                    }
+                }),
             )
             .child(nav)
             .child(
