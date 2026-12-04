@@ -11,11 +11,25 @@ rexia is unofficial and isn't affiliated with Superlogical.
 
 See [docs/parity.md](docs/parity.md) for how it compares with Rex for Mac.
 
-## Requirements
+## Install
+
+```sh
+curl -fsSL https://rexia.app/install.sh | sh
+```
+
+The script installs the latest release with the system package manager on
+Debian, Ubuntu, Fedora, openSUSE, and Arch Linux, and as an AppImage in
+`~/.local/bin` elsewhere. Run it again to update. Set `REXIA_FORMAT` to `deb`,
+`rpm`, `pacman`, or `appimage` to choose a format. The packages and AppImage are
+also attached to each [release](https://github.com/hackrdotsh/rexia/releases),
+for x86_64 and aarch64. On NixOS or with Nix, run `nix run github:hackrdotsh/rexia`.
+
+rexia needs a Wayland or X11 session with Vulkan, and a running Rex server. It
+never starts or stops one.
+
+## Development requirements
 
 - Nix with flakes, and direnv with nix-direnv for automatic shell loading.
-- A Wayland or X11 session with Vulkan.
-- A running Rex server. rexia never starts or stops one.
 
 ## Development
 
@@ -40,6 +54,28 @@ nix run .#dev         # run from source
 Development commands run from the checkout root inside the dev shell. The shell
 pins Zig 0.17 and the libghostty-vt source, so builds don't download anything.
 
+### Packages and releases
+
+`packaging/build.sh` builds the release binary and packages it as a `.deb`,
+`.rpm`, Arch Linux `.pkg.tar.zst`, and AppImage in `dist/`. It runs on a Debian
+or Ubuntu host prepared by `packaging/build-deps.sh`, which installs the system
+libraries and pinned versions of Rust, Zig, nfpm, linuxdeploy, and appimagetool.
+`packaging/smoke-test.sh PACKAGE` installs a built package on a fresh
+distribution and checks that rexia starts. To build without changing your
+system, run both in a container:
+
+```sh
+podman run --rm -v "$PWD":/src:Z -w /src ubuntu:22.04 \
+  sh -c 'packaging/build-deps.sh && . "$HOME/.cargo/env" && packaging/build.sh'
+```
+
+Pushing a `v*` tag that matches the `Cargo.toml` version runs
+`.github/workflows/release.yml`. It builds on Ubuntu 22.04 for x86_64 and
+aarch64, so the packages run on any distribution with glibc 2.35 or newer, tests
+them on Debian, Ubuntu, Fedora, openSUSE, and Arch Linux, and publishes a GitHub release
+with a `SHA256SUMS` file. Tags with a hyphen, such as `v0.2.0-beta.1`, become
+prereleases, which the install script skips.
+
 ### Privileged local ports
 
 If Linux denies a forward's local bind, Rexia offers a free port. To also
@@ -49,7 +85,9 @@ The Nix package includes both; install it in the NixOS system configuration
 (`environment.systemPackages`, with `security.polkit.enable = true`) so polkit
 can see its policy. A per-user package or `nix run` alone doesn't register it.
 
-For other Linux packages, install `rexia-bind-port` to
+The `.deb`, `.rpm`, and Arch Linux packages install both. The AppImage leaves
+them out, so it offers a free port instead. For other Linux packages, install
+`rexia-bind-port` to
 `/usr/libexec/rexia-bind-port` and `resources/dev.hackr.rexia.bind-port.policy`
 to `/usr/share/polkit-1/actions/`. Both must be system-owned and not writable
 by ordinary users. The helper must not be setuid; polkit authorizes each bind.

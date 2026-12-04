@@ -1,0 +1,168 @@
+name: Release
+
+# A pushed v* tag builds and tests every package, then publishes them as a
+# GitHub release. Pull requests that touch packaging, and manual runs, build
+# and test the packages without publishing.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # The oldest supported glibc, so the packages run on every newer distribution.
+    container: ubuntu:22.04
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: packaging/build-deps.sh
+
+      - uses: actions/cache@v6
+        with:
+          # Includes Zig's package cache, so builds don't depend on the hosts
+          # libghostty-vt's dependencies are fetched from.
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/zig
+            target
+          key: packages-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'vendor/**/Cargo.toml') }}
+          restore-keys: packages-${{ matrix.arch }}-
+
+      - name: Build packages
+        run: |
+          . "$HOME/.cargo/env"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            packaging/build.sh "$GITHUB_REF_NAME"
+          else
+            packaging/build.sh
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.AppImage
+          if-no-files-found: error
+
+  test:
+    name: Test (${{ matrix.name }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 12
+            image: debian:12
+            arch: x86_64
+            package: "*.deb"
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+            arch: x86_64
+            package: "*.deb"
+          - name: Fedora
+            image: fedora:latest
+            arch: x86_64
+            package: "*.rpm"
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+            arch: x86_64
+            package: "*.rpm"
+          - name: Arch Linux
+            image: archlinux:latest
+            arch: x86_64
+            package: "*.pkg.tar.zst"
+          - name: AppImage
+            image: ubuntu:22.04
+            arch: x86_64
+            package: "*.AppImage"
+          - name: Debian 12 arm64
+            image: debian:12
+            arch: aarch64
+            package: "*.deb"
+          - name: Fedora arm64
+            image: fedora:latest
+            arch: aarch64
+            package: "*.rpm"
+          - name: AppImage arm64
+            image: ubuntu:22.04
+            arch: aarch64
+            package: "*.AppImage"
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packaging
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist
+
+      - name: Install and run
+        shell: sh
+        run: |
+          set -- dist/${{ matrix.package }}
+          packaging/smoke-test.sh "$1"
+
+  release:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=
+          case "$TAG" in
+            *-*) prerelease=--prerelease ;;
+          esac
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "rexia ${TAG#v}" \
+            --generate-notes \
+            --verify-tag \
+            $prerelease
