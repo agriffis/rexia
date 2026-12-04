@@ -23,6 +23,8 @@ pub struct Theme {
     pub dark: bool,
     /// The window background (Noctalia's surface).
     pub background: Hsla,
+    /// The sidebar, a step above the window background.
+    pub sidebar: Hsla,
     pub surface_low: Hsla,
     /// Cards and panels.
     pub surface: Hsla,
@@ -70,6 +72,7 @@ impl Theme {
         Self {
             dark: p.dark,
             background: color(p.surface),
+            sidebar: color(p.surface_container_low),
             surface_low: color(p.surface_container_low),
             surface: color(p.surface_container),
             surface_high: color(p.surface_container_high),

@@ -30,7 +30,7 @@ pub struct FilterMatch {
 
 impl TabFilter {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Filter tabs", cx));
+        let input = cx.new(|cx| TextInput::new("Filter tabs", cx).search());
         let subscription = cx.subscribe_in(&input, window, |ws, _, event, window, cx| {
             ws.on_filter_input(event, window, cx)
         });
@@ -160,11 +160,7 @@ impl Workspace {
     }
 
     pub(super) fn render_filter_field(&self) -> AnyElement {
-        div()
-            .px(px(2.))
-            .pb(px(4.))
-            .child(self.filter.input.clone())
-            .into_any_element()
+        div().child(self.filter.input.clone()).into_any_element()
     }
 
     pub(super) fn render_filter_results(

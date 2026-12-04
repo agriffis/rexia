@@ -1,5 +1,5 @@
 //! A single-line text field for palettes, dialogs and the find bar.
-use super::theme::Theme;
+use super::{icons::icon, theme::Theme};
 use gpui::{
     App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, SharedString,
     Window, div, prelude::*, px,
@@ -29,6 +29,8 @@ pub struct TextInput {
     placeholder: SharedString,
     /// Shown as dots and never copied: passwords.
     secret: bool,
+    /// A compact field led by a magnifier, for filtering lists.
+    search: bool,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -80,7 +82,14 @@ impl TextInput {
             anchor: None,
             placeholder: placeholder.into(),
             secret: false,
+            search: false,
         }
+    }
+
+    /// A compact field led by a magnifier, for filtering lists.
+    pub fn search(mut self) -> Self {
+        self.search = true;
+        self
     }
 
     /// A field for a password: dots on screen, and nothing copied from it.
@@ -344,13 +353,38 @@ impl Render for TextInput {
                 .when(focused, |d| d.child(cursor(true)))
                 .child(self.shown(self.cursor, self.text.len()));
         }
-        div()
+        let field = div()
             .id("text-input")
             .track_focus(&self.focus)
             .key_context("TextInput")
             .on_key_down(cx.listener(Self::on_key_down))
             .flex()
             .items_center()
+            .text_color(theme.text)
+            .cursor_text();
+        if self.search {
+            return field
+                .gap(px(6.))
+                .h(px(28.))
+                .px(px(8.))
+                .rounded(theme.radius())
+                .bg(theme.overlay(0.06))
+                .border_1()
+                .border_color(if focused {
+                    theme.primary.opacity(0.7)
+                } else {
+                    theme.overlay(0.04)
+                })
+                .text_size(px(13.))
+                .child(
+                    icon("search")
+                        .flex_none()
+                        .size(px(14.))
+                        .text_color(theme.text_muted),
+                )
+                .child(line);
+        }
+        field
             .h(px(36.))
             .px(px(10.))
             .rounded(theme.radius_small())
@@ -363,8 +397,6 @@ impl Render for TextInput {
                 })
             })
             .text_size(px(14.))
-            .text_color(theme.text)
-            .cursor_text()
             .child(line)
     }
 }

@@ -167,7 +167,7 @@ impl Workspace {
             .gap(px(6.))
             .h(px(TOOLBAR_HEIGHT))
             .px(px(10.))
-            .bg(theme.background)
+            .bg(theme.sidebar)
             .border_b(theme.border_width)
             .border_color(theme.border)
             .child(

@@ -255,8 +255,8 @@ pub struct Workspace {
     focused: Option<String>,
     presented_tab: Option<presentation::Tab>,
     pending_tab: Option<presentation::Pending>,
-    /// Sessions opened in this window, by host and session ID. Explicit collapses override these.
-    expanded_sessions: HashSet<(String, String)>,
+    /// Sessions whose tabs this window asked for, by host and session ID.
+    loaded_sessions: HashSet<(String, String)>,
     host_filter_open: bool,
     sessions_scroll: gpui::ScrollHandle,
     sidebar_scroll_target: Option<String>,
@@ -481,7 +481,7 @@ impl Workspace {
             focused: None,
             presented_tab: None,
             pending_tab: None,
-            expanded_sessions: HashSet::new(),
+            loaded_sessions: HashSet::new(),
             host_filter_open: false,
             sessions_scroll: gpui::ScrollHandle::new(),
             sidebar_scroll_target: None,
@@ -607,6 +607,7 @@ impl Workspace {
         self.handle_performs(window, cx);
         self.sync_script_prompt(window, cx);
         self.fetch_unknown_tabs(cx);
+        self.load_expanded_sessions();
         self.process_activity(window);
         self.check_tailscale();
         self.autobalance();
@@ -615,7 +616,7 @@ impl Workspace {
             return;
         }
         if let Some(id) = &model.selected {
-            self.expanded_sessions
+            self.loaded_sessions
                 .insert((self.host().config.id.clone(), id.clone()));
         }
         if let Some(message) = model.notices.last().cloned() {
@@ -1391,7 +1392,7 @@ impl Workspace {
         let hover = self.dragging().is_none();
         let (session_text, tab_text, tab_height) =
             self.settings.interface.sidebar_text_size.metrics();
-        let mut list = div().flex().flex_col().gap(px(8.));
+        let mut list = div().flex().flex_col().gap(px(14.));
         let mut any_host = false;
         for (index, host) in self.hosts.iter().enumerate() {
             let host_id = &host.config.id;
@@ -1408,11 +1409,7 @@ impl Workspace {
             any_host = true;
             let collapsed = self.settings.sidebar.collapsed_hosts.contains(host_id);
             let active_host = index == self.active;
-            let host_surface = if active_host {
-                theme.surface
-            } else {
-                theme.background.blend(theme.surface.opacity(0.5))
-            };
+            let host_surface = theme.sidebar;
             let status = match &model.connection {
                 crate::rex::host::Connection::Connected => None,
                 crate::rex::host::Connection::Connecting => Some("Connecting…".to_owned()),
@@ -1422,17 +1419,17 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(dragging::SESSION_ROW_GAP)
-                .p(px(4.))
-                .rounded(theme.radius())
-                .bg(host_surface)
                 .child(
                     div()
                         .id(SharedString::from(format!("host-row-{host_id}")))
+                        .group("host-row")
                         .relative()
                         .flex()
                         .items_center()
+                        .h(px(tab_height))
+                        .pl(px(6.))
                         .pr(px(4.))
-                        .rounded(theme.radius_small())
+                        .rounded(theme.radius())
                         .cursor_pointer()
                         .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
                         .child(self.track_bounds(format!("host-disclosure:{host_id}"), cx))
@@ -1441,27 +1438,32 @@ impl Workspace {
                             move |ws, _, _, cx| ws.toggle_host_collapsed(&host_id, cx)
                         }))
                         .child(
-                            heading("", theme)
+                            div()
                                 .flex()
                                 .flex_1()
                                 .min_w_0()
                                 .items_center()
-                                .children(
-                                    self.host_icon(host_id, active_host)
-                                        .map(|icon| div().mr(px(6.)).child(icon)),
-                                )
+                                .gap(px(8.))
+                                .text_size(px(tab_text))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(if collapsed {
+                                    theme.text_muted
+                                } else {
+                                    theme.text
+                                })
+                                .child(self.host_icon(host_id, active_host).unwrap_or_else(|| {
+                                    icon("device-desktop")
+                                        .flex_none()
+                                        .size(px(16.))
+                                        .text_color(theme.text_muted)
+                                        .into_any_element()
+                                }))
                                 .child(
                                     div()
                                         .min_w_0()
                                         .overflow_hidden()
                                         .text_ellipsis()
                                         .whitespace_nowrap()
-                                        .text_color(disclosure_color(
-                                            theme,
-                                            host_surface,
-                                            active_host,
-                                            !collapsed,
-                                        ))
                                         .child(host.config.label.clone()),
                                 ),
                         )
@@ -1473,7 +1475,8 @@ impl Workspace {
                                 theme,
                                 cx.listener(move |ws, _, _, cx| ws.new_session(index, cx)),
                             )
-                            .when(!hover, |d| d.invisible())
+                            .invisible()
+                            .when(hover, |d| d.group_hover("host-row", |d| d.visible()))
                             .tooltip(self.tip("session.new", None)),
                         ),
                 );
@@ -1508,11 +1511,7 @@ impl Workspace {
             for session in sessions {
                 let selected = active_host && model.selected.as_ref() == Some(&session.session_id);
                 let id = session.session_id.clone();
-                let expanded = !self.settings.sidebar.session_collapsed(host_id, &id)
-                    && (selected
-                        || self
-                            .expanded_sessions
-                            .contains(&(host_id.clone(), id.clone())));
+                let expanded = !self.settings.sidebar.session_collapsed(host_id, &id);
                 let activity = self.session_mark(index, &session.session_id, model);
                 let (offset, grabbed) = preview.as_ref().map_or((px(0.), false), |preview| {
                     preview.placement(&id, cx.reduce_motion())
@@ -1539,8 +1538,9 @@ impl Workspace {
                             .items_center()
                             .gap(px(4.))
                             .px(px(4.))
-                            .h(px(tab_height))
-                            .rounded(theme.radius_small())
+                            .h(px(tab_height - 4.))
+                            .mt(px(4.))
+                            .rounded(theme.radius())
                             .cursor_pointer()
                             .text_color(theme.text_muted)
                             .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
@@ -1552,8 +1552,9 @@ impl Workspace {
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
-                                    .pl(px(6.))
-                                    .text_size(px(session_text))
+                                    .pl(px(4.))
+                                    .text_size(px(session_text - 0.5))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(disclosure_color(
                                         theme,
                                         host_surface,
@@ -1666,7 +1667,7 @@ impl Workspace {
                             selected && view.active_window_id.as_deref() == Some(window.id());
                         let window_id = window.id().to_owned();
                         let (label, path) = titles::sidebar_tab_title(window, model);
-                        let active_fill = theme.overlay(0.16);
+                        let active_fill = theme.overlay(0.09);
                         let (offset, grabbed) =
                             preview.as_ref().map_or((px(0.), false), |preview| {
                                 preview.placement(&window_id, cx.reduce_motion())
@@ -1679,16 +1680,22 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .pl(px(10.))
+                                .pl(px(6.))
                                 .pr(px(4.))
                                 .h(px(tab_height))
-                                .rounded(theme.radius_small())
+                                .rounded(theme.radius())
+                                .border_1()
+                                .border_color(theme.text.opacity(0.))
                                 .cursor_pointer()
                                 .text_size(px(tab_text))
-                                .when(active, |d| d.bg(active_fill).text_color(theme.text))
+                                .when(active, |d| {
+                                    d.bg(active_fill)
+                                        .border_color(theme.overlay(0.06))
+                                        .text_color(theme.text)
+                                })
                                 .when(!active, |d| {
-                                    d.text_color(theme.text_muted)
-                                        .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
+                                    d.text_color(theme.text.opacity(0.85))
+                                        .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.05))))
                                 })
                                 .when(grabbed, |d| {
                                     d.bg(host_surface.blend(active_fill))
@@ -1719,7 +1726,6 @@ impl Workspace {
                                                 .overflow_hidden()
                                                 .text_ellipsis()
                                                 .whitespace_nowrap()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .child(label),
                                         )
                                         .children(path.map(|path| {
@@ -1859,7 +1865,6 @@ impl Workspace {
             .gap(px(6.))
             .when(combined, |d| d.min_h(relative(0.5)).pb(px(14.)))
             .child(self.render_sessions_header(theme, cx))
-            .child(self.render_filter_field())
             .map(|d| {
                 if self.filter.query.trim().is_empty() {
                     d.child(list)
@@ -3091,7 +3096,7 @@ impl Render for Workspace {
                 .flex_none()
                 .w(px(sidebar_width))
                 .h_full()
-                .bg(theme.background)
+                .bg(theme.sidebar)
                 .when(layout == ToolbarLayout::Right, |d| {
                     d.border_l(theme.border_width)
                 })

@@ -1,11 +1,7 @@
 use super::Workspace;
 use crate::{
     rex::host::{Connection, HostCommand},
-    ui::{
-        components::{dot, title},
-        icons::icon,
-        theme::Theme,
-    },
+    ui::{components::dot, icons::icon, theme::Theme},
 };
 use gpui::{
     AnyElement, Bounds, Context, Div, ElementId, Pixels, Role, SharedString, Stateful, Toggled,
@@ -61,8 +57,7 @@ impl Workspace {
             sidebar.set_session_collapsed(host, &session, !expanded);
         }
         if expanded {
-            self.expanded_sessions
-                .insert((host.clone(), session.clone()));
+            self.loaded_sessions.insert((host.clone(), session.clone()));
             if !entry.handle.snapshot().views.contains_key(&session) {
                 entry.handle.send(HostCommand::LoadSession(session));
             }
@@ -71,6 +66,48 @@ impl Workspace {
             self.sidebar_settings_changed(cx);
         } else {
             cx.notify();
+        }
+    }
+
+    /// Load the tabs of every session the sidebar shows expanded, once per connection, as
+    /// Rex does.
+    pub(super) fn load_expanded_sessions(&mut self) {
+        let mut wanted: Vec<(usize, Option<Vec<String>>)> = Vec::new();
+        for (index, host) in self.hosts.iter().enumerate() {
+            let id = &host.config.id;
+            let model = host.handle.snapshot();
+            if model.connection != Connection::Connected {
+                wanted.push((index, None));
+                continue;
+            }
+            if !self.show_sidebar_host(id, &model.connection)
+                || self.settings.sidebar.collapsed_hosts.contains(id)
+            {
+                continue;
+            }
+            let sessions = model
+                .sessions
+                .iter()
+                .map(|s| s.session_id.clone())
+                .filter(|s| {
+                    !self.settings.sidebar.session_collapsed(id, s) && !model.views.contains_key(s)
+                })
+                .collect();
+            wanted.push((index, Some(sessions)));
+        }
+        for (index, sessions) in wanted {
+            let host = &self.hosts[index];
+            let id = host.config.id.clone();
+            let Some(sessions) = sessions else {
+                // Views are fetched again after a reconnect.
+                self.loaded_sessions.retain(|(h, _)| h != &id);
+                continue;
+            };
+            for session in sessions {
+                if self.loaded_sessions.insert((id.clone(), session.clone())) {
+                    host.handle.send(HostCommand::LoadSession(session));
+                }
+            }
         }
     }
 
@@ -115,20 +152,30 @@ impl Workspace {
         } else {
             "Hosts".to_owned()
         };
+        let filtering = sidebar.online_only || sidebar.selected_hosts.is_some();
+        let tint = if filtering {
+            theme.primary
+        } else {
+            theme.text_muted
+        };
         let trigger = filter_button("host-filter", theme)
             .role(Role::Button)
             .aria_label(format!("Filter hosts: {label}"))
             .aria_expanded(self.host_filter_open)
-            .gap(px(6.))
-            .child(label)
+            .flex_none()
+            .h(px(28.))
+            .gap(px(2.))
+            .when(self.host_filter_open, |d| d.bg(theme.overlay(0.08)))
+            .tooltip(crate::ui::components::tooltip(label, None))
+            .child(icon("server").size(px(14.)).text_color(tint))
             .child(
                 icon(if self.host_filter_open {
                     "chevron-up"
                 } else {
                     "chevron-down"
                 })
-                .size(px(12.))
-                .text_color(theme.text),
+                .size(px(10.))
+                .text_color(tint),
             )
             .child(self.track_bounds("host-filter".into(), cx))
             .on_click(cx.listener(|ws, _, _, cx| {
@@ -138,21 +185,23 @@ impl Workspace {
         let heading = div()
             .flex()
             .items_center()
-            .justify_between()
-            .px(px(6.))
-            .child(title(
-                if cfg!(debug_assertions) {
-                    "Sessions (dev)"
-                } else {
-                    "Sessions"
-                },
-                theme,
-            ))
+            .gap(px(4.))
+            .child(div().flex_1().min_w_0().child(self.render_filter_field()))
+            .when(cfg!(debug_assertions), |d| {
+                d.child(
+                    div()
+                        .px(px(4.))
+                        .text_size(px(10.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_muted)
+                        .child("DEV"),
+                )
+            })
             .child(trigger);
         div()
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(px(6.))
             .child(heading)
             .when(self.host_filter_open, |d| {
                 d.child(self.render_host_filter(theme, cx))
@@ -261,8 +310,8 @@ impl Workspace {
                 .when(!top, |d| d.bottom_0())
                 .bg(linear_gradient(
                     if top { 180. } else { 0. },
-                    linear_color_stop(theme.background, 0.),
-                    linear_color_stop(theme.background.opacity(0.), 1.),
+                    linear_color_stop(theme.sidebar, 0.),
+                    linear_color_stop(theme.sidebar.opacity(0.), 1.),
                 ))
         };
         div()
