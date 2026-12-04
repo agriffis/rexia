@@ -41,6 +41,7 @@ pub mod tab_icons;
 pub mod tailscale_notes;
 mod themes_page;
 mod toolbar;
+pub mod updates;
 pub mod uploads;
 mod windows;
 
@@ -389,6 +390,8 @@ impl Workspace {
                 entry
             })
             .collect();
+
+        updates::Updater::observe(cx);
 
         let watcher = if watch_theme {
             let (themes, received) = flume::unbounded();
@@ -3583,6 +3586,7 @@ impl Render for Workspace {
             .children(self.render_find(&theme, cx))
             .children(self.render_overlay(window, &theme, cx))
             .children(self.render_uploads(&theme, cx))
+            .children(self.render_update(&theme, cx))
             .children(self.render_quick_look(&theme, cx))
             .children(self.render_context_menu(&theme, cx))
             .children(self.render_drag(&theme))

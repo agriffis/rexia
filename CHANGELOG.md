@@ -7,6 +7,21 @@ and rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- In-app updates. Once a day, rexia checks for a newer release and offers it at
+  the bottom right of the window, with download progress and Relaunch Now. The
+  AppImage updates itself, and the packages install the update after an
+  administrator password prompt. Nix installs are told an update is out.
+  Settings › Notifications › Updates turns the checks off.
+- Check for Updates, Install Update and Report Update Status, as
+  `client.update.check`, `client.update.accept` and `client.update.status`.
+
+### Security
+
+- Releases sign their `SHA256SUMS` with minisign. Updates install only what the
+  signature vouches for.
+
 ## [0.1.1] - 2026-12-04
 
 ### Fixed

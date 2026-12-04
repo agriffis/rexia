@@ -64,6 +64,8 @@ pub fn group(path: &str) -> &'static str {
             "program-activity"
         } else if field == "notice_position" {
             "in-app-notifications"
+        } else if field == "update_checks" {
+            "updates"
         } else {
             "system-notifications"
         }
@@ -329,6 +331,11 @@ const NAMES: &[(&str, &str, &str)] = &[
         "Tailscale failures",
     ),
     ("notifications.badge", "badge", "Badge launcher icon"),
+    (
+        "notifications.update_checks",
+        "update-checks",
+        "Check for updates",
+    ),
     ("notifications.sounds", "sounds", "Play sounds"),
     ("notifications.sound_volume", "volume", "Sound volume"),
     (

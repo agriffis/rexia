@@ -76,6 +76,7 @@ pub fn run() -> anyhow::Result<()> {
         .run(move |cx: &mut App| {
             cx.set_global(Theme::resolve(&noctalia::load(), &settings.themes));
             cx.set_global(font_metrics);
+            crate::ui::workspace::updates::Updater::global(&settings, cx);
             // rexia quits when its last window closes.
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {

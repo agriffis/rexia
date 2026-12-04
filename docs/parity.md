@@ -48,7 +48,7 @@ uses an external Rex server and has been tested on API revisions 14 and 18.
 
 ## Actions
 
-Rex for Mac lists 116 actions. rexia implements 104 of them under the same names, so
+Rex for Mac lists 116 actions. rexia implements 107 of them under the same names, so
 init.lua bindings, `rex do` and `client.perform` reach rexia the same way. It also adds
 four of its own at the time: `client.sidebar.activity.toggle`, `.by_session` and
 `.by_priority`, and the legacy `client.tab.mute.toggle`.
@@ -65,19 +65,20 @@ Implemented by area:
   select all, send key, go to anything, go to directory, insert path, view activity.
 - **Sessions (11):** new, close, rename, select, next and previous, switch, expand and
   collapse, refresh.
-- **Client (51):** windows (new, close, move a tab to its own, toggle visibility), send
-  key to server, change shortcut, restart server, command palette, find, the sidebar's
-  tab filter, toolbar layout and reveals, tabs (new, close, close others, go to, move,
-  rename, next and previous), modes, prompt jumps, page scrolling, font size, sidebar and
-  activity view, hosts (add, remove, switch), settings, diagnostics, config path and
-  reload, version and debug copy, notices, full screen.
+- **Client (54):** windows (new, close, move a tab to its own, toggle visibility), send
+  key to server, change shortcut, restart server, check for and install updates, command
+  palette, find, the sidebar's tab filter, toolbar layout and reveals, tabs (new, close,
+  close others, go to, move, rename, next and previous), modes, prompt jumps, page
+  scrolling, font size, sidebar and activity view, hosts (add, remove, switch),
+  settings, diagnostics, config path and reload, version and debug copy, notices, full
+  screen.
 
 Not implemented yet:
 
 | Action | Notes |
 | --- | --- |
 | `client.theme.change`, `client.theme.import`, `client.appearance.switch_mode` | Not yet: choose and import themes in Settings › Themes. Noctalia decides light or dark. |
-| `client.update.*` (7) | Not applicable: rexia ships through Nix. |
+| `client.update.install`, `.accept_when_idle`, `.set_automation`, `.set_channel` | Not yet: rexia asks before it downloads an update, and relaunches only when you choose Relaunch Now. `client.update.check`, `.accept`, and `.status` work as in Rex for Mac. |
 | `client.pair_device`, `client.permissions` | macOS-specific or tied to Rex.app's installer. |
 
 ## Line-by-line audit
