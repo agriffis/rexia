@@ -1707,18 +1707,27 @@ impl Workspace {
                                     d.bg(host_surface.blend(active_fill))
                                         .when(self.sidebar_drag_has_ghost(), |d| d.opacity(0.))
                                 })
-                                .children(tab_icons::render_icons(
-                                    &self.icons_for_tab(window, model, active, true),
-                                    self.settings.interface.shell_icon_theme,
-                                    if active { theme.text } else { theme.text_muted },
-                                    if active {
-                                        host_surface.blend(active_fill)
-                                    } else {
-                                        host_surface
-                                    },
-                                    13.,
-                                    theme,
-                                ))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_none()
+                                        .w(px(tab_icons::stack_width(
+                                            13.,
+                                            tab_icons::icon_limit(&self.settings.interface, true),
+                                        )))
+                                        .children(tab_icons::render_icons(
+                                            &self.icons_for_tab(window, model, active, true),
+                                            self.settings.interface.shell_icon_theme,
+                                            if active { theme.text } else { theme.text_muted },
+                                            if active {
+                                                host_surface.blend(active_fill)
+                                            } else {
+                                                host_surface
+                                            },
+                                            13.,
+                                            theme,
+                                        )),
+                                )
                                 .child(
                                     div()
                                         .flex()

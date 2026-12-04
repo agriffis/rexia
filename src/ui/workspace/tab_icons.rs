@@ -91,6 +91,13 @@ pub fn icon_look(item: TabIcon, _shell: ShellIconTheme, text: Hsla, theme: &Them
     }
 }
 
+/// The width of the widest stack of `limit` icons of `size`, so titles beside stacks of
+/// different depths line up.
+pub fn stack_width(size: f32, limit: u8) -> f32 {
+    let tile = size + 4.;
+    tile + icon_offset(usize::from(limit.max(1)) - 1, tile)
+}
+
 fn icon_offset(index: usize, tile: f32) -> f32 {
     match index {
         0 => 0.,

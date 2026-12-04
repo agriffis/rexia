@@ -156,7 +156,12 @@ impl Workspace {
         } else {
             "Hosts".to_owned()
         };
-        let filtering = sidebar.online_only || sidebar.selected_hosts.is_some();
+        // A saved selection that still names every host hides nothing.
+        let filtering = sidebar.online_only
+            || self
+                .hosts
+                .iter()
+                .any(|host| !sidebar.host_selected(&host.config.id));
         let tint = if filtering {
             theme.primary
         } else {
