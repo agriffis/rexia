@@ -44,6 +44,11 @@ impl Tracker {
             let record = state.status().cloned();
             let current = record.as_ref().map_or(ProgramState::Idle, |r| r.state);
             let previous = self.states.insert(key.clone(), current);
+            // A finished program rexia hasn't shown yet is news to the user, though not a
+            // notification: its tab keeps its mark until they look, as in Rex.
+            if previous.is_none() && current == ProgramState::Done {
+                self.unseen.insert(key.clone());
+            }
             if reloaded
                 || previous == Some(current)
                 || previous.is_none() && current == ProgramState::Idle
@@ -184,6 +189,18 @@ mod tests {
             ),
         );
         assert!(reloaded.is_empty());
+    }
+
+    #[test]
+    fn finished_programs_found_on_connect_stay_marked_until_seen() {
+        let mut tracker = Tracker::default();
+        let first = tracker.update(0, &model(1, &[("a", Some(ProgramState::Done))]));
+        assert!(first.is_empty(), "adopting a report notifies nothing");
+        assert!(tracker.is_unseen(&(0, "a".into())));
+        assert!(tracker.seen(&(0, "a".into())));
+        // A reconnect doesn't bring back a mark the user has seen.
+        tracker.update(0, &model(2, &[("a", Some(ProgramState::Done))]));
+        assert!(!tracker.is_unseen(&(0, "a".into())));
     }
 
     #[test]

@@ -1280,14 +1280,29 @@ impl Workspace {
                             ws.request_close(close_guard::CloseTarget::Tab(close_id.clone()), cx)
                         }),
                     )
-                    .children(tab_icons::render_icons(
-                        &self.tab_icon_list(&tab_id, false, model),
-                        self.settings.interface.shell_icon_theme,
-                        fg,
-                        bg,
-                        14.,
-                        theme,
-                    ))
+                    .child({
+                        let icons = self.tab_icon_list(&tab_id, false, model);
+                        tab_icons::with_status(
+                            tab_icons::render_icons(
+                                &icons,
+                                self.settings.interface.shell_icon_theme,
+                                fg,
+                                bg,
+                                14.,
+                                theme,
+                            ),
+                            if icons.is_empty() {
+                                0.
+                            } else {
+                                tab_icons::stack_width(14., icons.len() as u8)
+                            },
+                            14.,
+                            activity.map(|(state, _)| state),
+                            bg,
+                            motion,
+                            theme,
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -1301,7 +1316,9 @@ impl Workspace {
                     .when(muted, |d| d.child(muted_mark(fg, theme)))
                     .children(self.tab_hint_chip(index + 1, false, theme))
                     .children(
-                        activity.map(|(state, badge)| activity_mark(state, badge, motion, theme)),
+                        activity
+                            .filter(|(state, _)| *state == ProgramState::Working)
+                            .map(|(state, badge)| activity_mark(state, badge, motion, theme)),
                     )
                     .child(
                         div().invisible().group_hover("tab", |d| d.visible()).child(
@@ -1520,7 +1537,10 @@ impl Workspace {
                 let selected = active_host && model.selected.as_ref() == Some(&session.session_id);
                 let id = session.session_id.clone();
                 let expanded = !self.settings.sidebar.session_collapsed(host_id, &id);
-                let activity = self.session_mark(index, &session.session_id, model);
+                // An expanded session's tabs carry its marks, as in Rex.
+                let activity = (!expanded)
+                    .then(|| self.session_mark(index, &session.session_id, model))
+                    .flatten();
                 let (offset, grabbed) = preview.as_ref().map_or((px(0.), false), |preview| {
                     preview.placement(&id, cx.reduce_motion())
                 });
@@ -1675,6 +1695,7 @@ impl Workspace {
                             selected && view.active_window_id.as_deref() == Some(window.id());
                         let window_id = window.id().to_owned();
                         let (label, path) = titles::sidebar_tab_title(window, model);
+                        let mark = self.tab_mark(index, window, model);
                         let active_fill = theme.overlay(SIDEBAR_SELECTED);
                         let (offset, grabbed) =
                             preview.as_ref().map_or((px(0.), false), |preview| {
@@ -1710,27 +1731,32 @@ impl Workspace {
                                     d.bg(host_surface.blend(active_fill))
                                         .when(self.sidebar_drag_has_ghost(), |d| d.opacity(0.))
                                 })
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_none()
-                                        .w(px(tab_icons::stack_width(
-                                            13.,
-                                            tab_icons::icon_limit(&self.settings.interface, true),
-                                        )))
-                                        .children(tab_icons::render_icons(
+                                .child({
+                                    let row_surface = if active {
+                                        host_surface.blend(active_fill)
+                                    } else {
+                                        host_surface
+                                    };
+                                    tab_icons::with_status(
+                                        tab_icons::render_icons(
                                             &self.icons_for_tab(window, model, active, true),
                                             self.settings.interface.shell_icon_theme,
                                             if active { theme.text } else { theme.text_muted },
-                                            if active {
-                                                host_surface.blend(active_fill)
-                                            } else {
-                                                host_surface
-                                            },
+                                            row_surface,
                                             13.,
                                             theme,
-                                        )),
-                                )
+                                        ),
+                                        tab_icons::stack_width(
+                                            13.,
+                                            tab_icons::icon_limit(&self.settings.interface, true),
+                                        ),
+                                        13.,
+                                        mark.map(|(state, _)| state),
+                                        row_surface,
+                                        motion,
+                                        theme,
+                                    )
+                                })
                                 .child(
                                     div()
                                         .flex()
@@ -1763,9 +1789,12 @@ impl Workspace {
                                 .when(self.tab_muted(index, window.id()), |d| {
                                     d.child(muted_mark(theme.text_muted, theme))
                                 })
-                                .children(self.tab_mark(index, window, model).map(
-                                    |(state, badge)| activity_mark(state, badge, motion, theme),
-                                ))
+                                .children(
+                                    mark.filter(|(state, _)| *state == ProgramState::Working)
+                                        .map(|(state, badge)| {
+                                            activity_mark(state, badge, motion, theme)
+                                        }),
+                                )
                                 // Close, shown while the pointer is on the row.
                                 .when(selected, |d| {
                                     d.child(

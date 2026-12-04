@@ -1,7 +1,7 @@
 //! The stack of pane icons on each tab: which panes show, and how each is colored.
 use super::Workspace;
 use crate::{
-    rex::{host::HostModel, view::Window},
+    rex::{activity::ProgramState, host::HostModel, view::Window},
     settings::{InterfaceSettings, ShellIconTheme, TabIconColor},
     ui::{
         icons::icon,
@@ -10,7 +10,9 @@ use crate::{
     },
 };
 use gpui::prelude::FluentBuilder;
-use gpui::{AnyElement, BoxShadow, Hsla, IntoElement, ParentElement, Styled, div, px};
+use gpui::{
+    AnimationExt as _, AnyElement, BoxShadow, Hsla, IntoElement, ParentElement, Styled, div, px,
+};
 
 /// Vertical tabs show up to three icons; horizontal tabs up to five.
 pub const VERTICAL_MAX: u8 = 3;
@@ -91,11 +93,60 @@ pub fn icon_look(item: TabIcon, _shell: ShellIconTheme, text: Hsla, theme: &Them
     }
 }
 
-/// The width of the widest stack of `limit` icons of `size`, so titles beside stacks of
-/// different depths line up.
-pub fn stack_width(size: f32, limit: u8) -> f32 {
+/// The width of a stack of `count` icons of `size`. With a tab's icon limit, titles beside
+/// stacks of different depths line up.
+pub fn stack_width(size: f32, count: u8) -> f32 {
     let tile = size + 4.;
-    tile + icon_offset(usize::from(limit.max(1)) - 1, tile)
+    tile + icon_offset(usize::from(count.max(1)) - 1, tile)
+}
+
+/// A tab's icons in a column `width` wide, marked as Rex marks a program's status: a badge
+/// on the front icon's corner when it needs the user or has finished, and a hop now and then
+/// while it waits. Working programs show their dots beside the title instead.
+#[allow(clippy::too_many_arguments)]
+pub fn with_status(
+    icons: Option<AnyElement>,
+    width: f32,
+    size: f32,
+    status: Option<ProgramState>,
+    ring: Hsla,
+    animate: bool,
+    theme: &Theme,
+) -> AnyElement {
+    let tile = size + 4.;
+    let badge = status.filter(|state| {
+        matches!(
+            state,
+            ProgramState::Blocked | ProgramState::Error | ProgramState::Done
+        )
+    });
+    let column = div()
+        .relative()
+        .flex()
+        .flex_none()
+        .w(px(width))
+        .children(icons)
+        .children(badge.map(|state| {
+            div()
+                .absolute()
+                .top(px(-2.5))
+                .left(px(tile - 5.5))
+                .size(px(8.))
+                .rounded_full()
+                .bg(super::state_color(state, theme))
+                .border(px(1.5))
+                .border_color(ring)
+        }));
+    if animate && matches!(status, Some(ProgramState::Blocked | ProgramState::Error)) {
+        return column
+            .with_animation(
+                "tab-icon-hop",
+                gpui::Animation::new(super::ATTENTION_HOP_PERIOD).repeat_synced(),
+                |column, t| column.top(px(-super::attention_hop(t))),
+            )
+            .into_any_element();
+    }
+    column.into_any_element()
 }
 
 fn icon_offset(index: usize, tile: f32) -> f32 {
