@@ -144,3 +144,66 @@ fn notices_float_where_the_setting_says() {
     h.screenshot("settings-notice-position");
     drop(sessions);
 }
+
+#[test]
+fn notices_dismiss_themselves_unless_pointed_at() {
+    use gpui::{MouseMoveEvent, point, px};
+    let Some(address) = common::server() else {
+        return;
+    };
+    let control = common::connect(&address);
+    let sessions = Sessions::create(&control, "rexia-notice-timeout");
+    let mut h = Harness::open(&address, &sessions.ids[0], WIDTH, HEIGHT);
+    let window = h.window;
+    let show = |h: &mut Harness, message: &str| {
+        let message = message.to_owned();
+        h.cx.update(|cx| {
+            window
+                .update(cx, |ws, _, cx| {
+                    ws.notice = Some(message);
+                    cx.notify();
+                })
+                .unwrap();
+        });
+        h.pump();
+    };
+    // The harness runs on a simulated clock; step it as time passing.
+    let wait_for = |h: &mut Harness, seconds: f32| {
+        for _ in 0..(seconds * 10.) as usize {
+            h.cx.advance_clock(std::time::Duration::from_millis(100));
+            h.pump();
+        }
+    };
+
+    show(&mut h, "Copied");
+    wait_for(&mut h, 2.);
+    assert!(h.workspace(|ws| ws.notice.is_some()), "still up after 2 s");
+    wait_for(&mut h, 2.);
+    assert!(
+        h.workspace(|ws| ws.notice.is_none()),
+        "gone after its 3.3 s"
+    );
+
+    // The pointer on a notice keeps it up; leaving lets it go.
+    show(&mut h, "Copied");
+    let over = h.workspace(|ws| ws.notice_bounds()).unwrap().center();
+    let move_to = |h: &mut Harness, position| {
+        h.input(PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        }));
+    };
+    move_to(&mut h, over);
+    wait_for(&mut h, 4.5);
+    assert!(
+        h.workspace(|ws| ws.notice.is_some()),
+        "kept while pointed at"
+    );
+    move_to(&mut h, point(px(5.), px(HEIGHT - 5.)));
+    wait_for(&mut h, 2.);
+    assert!(
+        h.workspace(|ws| ws.notice.is_none()),
+        "gone after the pointer leaves"
+    );
+}

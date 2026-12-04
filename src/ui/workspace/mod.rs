@@ -263,6 +263,9 @@ pub struct Workspace {
     sidebar_scroll_pending: bool,
     pub notice: Option<String>,
     collapsed_notice: Option<String>,
+    /// Dismisses the notice it was started for once it has been up long enough.
+    notice_timer: Option<(String, Task<()>)>,
+    notice_hovered: bool,
     forwards: forwards::Forwards,
     new_window_session: Option<(String, Option<String>)>,
     /// The active host's keymap, and the reply it came from.
@@ -488,6 +491,8 @@ impl Workspace {
             sidebar_scroll_pending: false,
             notice: None,
             collapsed_notice: None,
+            notice_timer: None,
+            notice_hovered: false,
             forwards: forwards::Forwards::default(),
             new_window_session: None,
             keymap: fallback,
@@ -3034,6 +3039,48 @@ impl Workspace {
         self.notice_area
     }
 
+    /// Start the dismissal timer for a notice that just appeared. The notice stays while the
+    /// pointer is on it, and a replacement starts over.
+    fn time_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(message) = self.notice.clone() else {
+            self.notice_timer = None;
+            return;
+        };
+        if self
+            .notice_timer
+            .as_ref()
+            .is_some_and(|(timed, _)| *timed == message)
+        {
+            return;
+        }
+        let shown_for = notice_duration(&message);
+        let timed = message.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let mut wait = shown_for;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let Ok(done) = this.update(cx, |ws, cx| {
+                    if ws.notice.as_ref() != Some(&timed) {
+                        return true;
+                    }
+                    if ws.notice_hovered {
+                        return false;
+                    }
+                    ws.notice = None;
+                    cx.notify();
+                    true
+                }) else {
+                    return;
+                };
+                if done {
+                    return;
+                }
+                wait = NOTICE_LINGER;
+            }
+        });
+        self.notice_timer = Some((message, task));
+    }
+
     fn toggle_notice_details(&mut self, cx: &mut Context<Self>) {
         let Some(message) = self
             .notice
@@ -3324,7 +3371,9 @@ impl Render for Workspace {
         .children(edge);
         if self.notice.is_none() {
             self.notice_area = None;
+            self.notice_hovered = false;
         }
+        self.time_notice(cx);
         if self.collapsed_notice != self.notice {
             self.collapsed_notice = None;
         }
@@ -3348,6 +3397,7 @@ impl Render for Workspace {
             let card = div()
                 .id("notice")
                 .occlude()
+                .on_hover(cx.listener(|ws, hovered: &bool, _, _| ws.notice_hovered = *hovered))
                 .relative()
                 .max_w(px(440.))
                 .child(tracker)
@@ -3503,6 +3553,16 @@ impl Render for Workspace {
     }
 }
 
+/// How long a notice stays up: about three seconds as in Rex, plus reading time for
+/// longer messages.
+fn notice_duration(message: &str) -> std::time::Duration {
+    let reading = 50 * message.chars().count() as u64;
+    std::time::Duration::from_millis((3_000 + reading).min(12_000))
+}
+
+/// How long a notice lingers after the pointer leaves it.
+const NOTICE_LINGER: std::time::Duration = std::time::Duration::from_millis(1_500);
+
 fn notice_summary(message: &str) -> Option<&str> {
     let (first, _) = message.trim().split_once('\n')?;
     Some(first.trim_end())
@@ -3510,7 +3570,14 @@ fn notice_summary(message: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod status_motion_tests {
-    use super::{attention_hop, working_dot_opacity};
+    use super::{attention_hop, notice_duration, working_dot_opacity};
+
+    #[test]
+    fn notices_stay_longer_for_longer_messages() {
+        assert_eq!(notice_duration("Copied").as_millis(), 3_300);
+        assert_eq!(notice_duration(&"x".repeat(80)).as_millis(), 7_000);
+        assert_eq!(notice_duration(&"x".repeat(1_000)).as_millis(), 12_000);
+    }
 
     #[test]
     fn working_dots_light_in_turn_then_rest() {
