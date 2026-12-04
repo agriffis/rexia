@@ -8,7 +8,7 @@ use super::{
 };
 use crate::rex::images::{Layer, Placement};
 use crate::rex::{
-    host::{HostCommand, HostHandle, PaneCommand, PaneStatus, Scroll},
+    host::{HostCommand, HostHandle, Owner, PaneCommand, PaneStatus, Scroll},
     stream::{CursorShape, Frame, SelectMode, copy_mode, flags},
 };
 use crate::settings::{PaddingFill, SelectionColor};
@@ -1031,6 +1031,13 @@ impl TerminalPane {
         });
     }
 
+    fn take_over(&self) {
+        self.host.send(HostCommand::TakeOver {
+            session_id: self.session_id.clone(),
+            block_id: self.block_id.clone(),
+        });
+    }
+
     fn block_event(&self, kind: &str, payload: serde_json::Value, claim: bool) {
         let payload = json!({"session_id": self.session_id, "block_id": self.block_id,
             "event": {"type": kind, "payload": payload}});
@@ -1696,6 +1703,11 @@ impl Render for TerminalPane {
         let padding = self.padding;
         let status = model.as_ref().map(|m| m.status.clone());
         let exit_code = model.as_ref().and_then(|m| m.exit_code);
+        let sized_elsewhere = model
+            .as_ref()
+            .filter(|m| m.owner == Owner::Other)
+            .and_then(|m| m.frame.as_ref())
+            .map(|frame| (frame.cols, frame.rows));
         let selection = self.selection;
         let ansi = frame.as_ref().map(|f| f.ansi);
         let pick = |choice: SelectionColor, theme_color: u32| match choice {
@@ -2191,35 +2203,22 @@ impl Render for TerminalPane {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
             .child(grid)
-            // Copy mode's badge takes the same corner while it's on.
-            .children(
-                exit_code
-                    .filter(|_| copy_position.is_none())
-                    .map(|code| exited_badge(code, &theme)),
-            )
-            .children(copy_position.map(|at| {
-                use copy_mode::SelectionKind;
-                let mode = match at.selection {
-                    None => "Copy Mode",
-                    Some(SelectionKind::Character) => "Copy Mode · Visual",
-                    Some(SelectionKind::Line) => "Copy Mode · Visual Line",
-                    Some(SelectionKind::Block) => "Copy Mode · Visual Block",
-                };
-                let count = at.count.map_or_else(String::new, |n| format!(" · ×{n}"));
+            .child(
                 div()
-                    .id("copy-mode-badge")
                     .absolute()
                     .top(px(8.))
                     .right(px(8.))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .rounded(theme.radius_small())
-                    .bg(theme.primary)
-                    .text_color(theme.on_primary)
-                    .text_size(px(12.))
-                    .font_family(theme.ui_font.clone())
-                    .child(format!("{mode} · {}:{}{count}", at.line, at.column))
-            }))
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(4.))
+                    .children(copy_position.map(|at| copy_mode_badge(at, &theme)))
+                    .children(
+                        sized_elsewhere
+                            .map(|(cols, rows)| sized_elsewhere_badge(cols, rows, &theme, cx)),
+                    )
+                    .children(exit_code.map(|code| exited_badge(code, &theme))),
+            )
             .children(notice.map(|text| {
                 div()
                     .absolute()
@@ -2237,6 +2236,59 @@ impl Render for TerminalPane {
     }
 }
 
+fn copy_mode_badge(at: copy_mode::Position, theme: &Theme) -> impl IntoElement {
+    use copy_mode::SelectionKind;
+    let mode = match at.selection {
+        None => "Copy Mode",
+        Some(SelectionKind::Character) => "Copy Mode · Visual",
+        Some(SelectionKind::Line) => "Copy Mode · Visual Line",
+        Some(SelectionKind::Block) => "Copy Mode · Visual Block",
+    };
+    let count = at.count.map_or_else(String::new, |n| format!(" · ×{n}"));
+    div()
+        .id("copy-mode-badge")
+        .px(px(8.))
+        .py(px(4.))
+        .rounded(theme.radius_small())
+        .bg(theme.primary)
+        .text_color(theme.on_primary)
+        .text_size(px(12.))
+        .font_family(theme.ui_font.clone())
+        .child(format!("{mode} · {}:{}{count}", at.line, at.column))
+}
+
+/// Another client owns the pane, so it has that client's size until this one takes it.
+fn sized_elsewhere_badge(
+    cols: u16,
+    rows: u16,
+    theme: &Theme,
+    cx: &mut Context<TerminalPane>,
+) -> impl IntoElement {
+    div()
+        .id("sized-elsewhere-badge")
+        .flex()
+        .items_center()
+        .px(px(10.))
+        .py(px(4.))
+        .rounded_full()
+        .bg(theme.surface_high)
+        .text_color(theme.text_muted)
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .font_family(theme.ui_font.clone())
+        .child(format!("Sized by another client · {cols}×{rows} · "))
+        .child(
+            div()
+                .id("take-over")
+                .cursor_pointer()
+                .hover(|style| style.text_color(theme.text))
+                // The pane would start a selection under the press.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|pane, _, _, _| pane.take_over()))
+                .child("Take over"),
+        )
+}
+
 /// The corner badge on a pane whose program has exited, with its code when it failed.
 fn exited_badge(code: i64, theme: &Theme) -> impl IntoElement {
     let (glyph, glyph_color, label) = if code == 0 {
@@ -2246,9 +2298,6 @@ fn exited_badge(code: i64, theme: &Theme) -> impl IntoElement {
     };
     div()
         .id("exited-badge")
-        .absolute()
-        .top(px(8.))
-        .right(px(8.))
         .flex()
         .items_center()
         .gap(px(6.))

@@ -209,12 +209,30 @@ pub enum PaneStatus {
     Closed,
 }
 
+/// Which client owns a block, so the block takes that client's size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Owner {
+    #[default]
+    Nobody,
+    This,
+    Other,
+}
+
+impl Owner {
+    fn of(owner: Option<&str>, client: Option<&str>) -> Self {
+        match owner {
+            None => Self::Nobody,
+            Some(owner) if Some(owner) == client => Self::This,
+            Some(_) => Self::Other,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct PaneModel {
     pub frame: Option<Arc<Frame>>,
     pub status: PaneStatus,
-    /// This client owns the block, so its size follows this client.
-    pub owner: bool,
+    pub owner: Owner,
     pub revision: u64,
     /// Text a program copied (OSC 52), for the UI to put on the clipboard.
     pub clipboard: Option<String>,
@@ -361,6 +379,11 @@ pub enum HostCommand {
         rows: u16,
         cell_width: u16,
         cell_height: u16,
+    },
+    /// Claim a block another client sized, and give it this client's size again.
+    TakeOver {
+        session_id: String,
+        block_id: String,
     },
     /// Fetch the keymap with the client's own layers and actions (`client.keymap`).
     Keymap(Value),
@@ -990,7 +1013,7 @@ impl Host {
             for block in view.windows.iter().flat_map(|w| w.blocks()) {
                 if let Some(pane) = block.block_id.as_ref().and_then(|id| model.panes.get(id)) {
                     pane.model.lock().expect("pane model").owner =
-                        block.owner.as_deref() == Some(client);
+                        Owner::of(block.owner.as_deref(), Some(client));
                 }
             }
         }
@@ -1115,8 +1138,8 @@ impl Host {
             "block_owner_changed" => {
                 if let Some(block) = event.payload["block_id"].as_str() {
                     self.shared.update(|m| {
-                        let owner = event.payload["owner"].as_str() == m.client_id.as_deref()
-                            && m.client_id.is_some();
+                        let owner =
+                            Owner::of(event.payload["owner"].as_str(), m.client_id.as_deref());
                         if let Some(pane) = m.panes.get(block) {
                             pane.model.lock().expect("pane model").owner = owner;
                         }
@@ -1319,12 +1342,7 @@ impl Host {
                 payload,
                 claim,
             } => {
-                let owner = self.shared.read(|m| {
-                    m.panes
-                        .get(&block_id)
-                        .is_some_and(|p| p.model.lock().expect("pane model").owner)
-                });
-                if claim && !owner {
+                if claim && !self.owns(&block_id) {
                     self.claim(control, &session_id, &block_id).await;
                 }
                 if method == "client.key" && control.welcome.api_revision >= client::PROMPT_REVISION
@@ -1348,13 +1366,8 @@ impl Host {
                     }
                     worker.size = Some((cols, rows, cell_width, cell_height));
                 }
-                let owner = self.shared.read(|m| {
-                    m.panes
-                        .get(&block_id)
-                        .is_some_and(|p| p.model.lock().expect("pane model").owner)
-                });
                 // Resizing takes the pane back, so it follows this client's size.
-                if !owner {
+                if !self.owns(&block_id) {
                     self.claim(control, &session_id, &block_id).await;
                 }
                 resize(
@@ -1367,6 +1380,25 @@ impl Host {
                     cell_height,
                 )
                 .await?;
+            }
+            HostCommand::TakeOver {
+                session_id,
+                block_id,
+            } => {
+                self.claim(control, &session_id, &block_id).await;
+                let size = self.workers.get(&block_id).and_then(|w| w.size);
+                if let Some((cols, rows, cell_width, cell_height)) = size {
+                    resize(
+                        control,
+                        &session_id,
+                        &block_id,
+                        cols,
+                        rows,
+                        cell_width,
+                        cell_height,
+                    )
+                    .await?;
+                }
             }
             HostCommand::Keymap(request) => self.fetch_keymap(control, request).await,
             HostCommand::PerformReply { call_id, result } => {
@@ -1421,6 +1453,14 @@ impl Host {
         Ok(())
     }
 
+    fn owns(&self, block_id: &str) -> bool {
+        self.shared.read(|m| {
+            m.panes
+                .get(block_id)
+                .is_some_and(|p| p.model.lock().expect("pane model").owner == Owner::This)
+        })
+    }
+
     async fn claim(&self, control: &Control, session_id: &str, block_id: &str) {
         let Ok(result) = control
             .value(
@@ -1432,12 +1472,15 @@ impl Host {
             return;
         };
         self.shared.update(|m| {
-            let owner = result["blocks"]
+            let block = result["blocks"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|b| b["block_id"] == block_id)
-                .is_some_and(|b| b["owner"].as_str() == m.client_id.as_deref());
+                .find(|b| b["block_id"] == block_id);
+            let owner = Owner::of(
+                block.and_then(|b| b["owner"].as_str()),
+                m.client_id.as_deref(),
+            );
             if let Some(pane) = m.panes.get(block_id) {
                 pane.model.lock().expect("pane model").owner = owner;
             }

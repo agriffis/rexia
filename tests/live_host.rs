@@ -122,8 +122,9 @@ fn host_streams_types_splits_and_cleans_up() {
         (90, 20),
         "the server applied our size"
     );
-    assert!(
+    assert_eq!(
         host.pane(&block).unwrap().snapshot().owner,
+        rexia::rex::host::Owner::This,
         "typing claimed the block"
     );
     println!(
