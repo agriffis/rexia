@@ -2262,7 +2262,15 @@ impl Workspace {
                 .top(relative(rect.y as f32))
                 .w(relative(rect.w as f32))
                 .h(relative(rect.h as f32))
-                .p(px(gap / 2.))
+                // The gaps between tiled panes are the sidebar's surface, as in Rex. A border
+                // fills them without covering the pane, so translucent panes stay translucent.
+                .map(|d| {
+                    if pane.floating.is_none() {
+                        d.border(px(gap / 2.)).border_color(theme.sidebar)
+                    } else {
+                        d.p(px(gap / 2.))
+                    }
+                })
                 .child(card);
             let duration = style.duration().unwrap_or_default();
             let curve = motion::easing(style);
