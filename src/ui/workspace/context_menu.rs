@@ -483,11 +483,15 @@ impl Workspace {
             .min_w(px(220.))
             .flex()
             .flex_col()
-            .py(px(4.))
-            .bg(theme.surface)
-            .rounded(theme.radius_small())
-            .when(theme.popup_borders, |d| {
-                d.border(theme.border_width).border_color(theme.border)
+            .py(px(5.))
+            .bg(theme.surface_high)
+            .rounded(theme.radius())
+            // A hairline keeps the menu apart from a surface of the same color.
+            .border(theme.border_width)
+            .border_color(if theme.popup_borders {
+                theme.border
+            } else {
+                theme.overlay(0.1)
             })
             .when(theme.popup_shadows, |d| d.shadow_lg())
             .font_family(theme.ui_font.clone())
@@ -497,7 +501,13 @@ impl Workspace {
         let mut index = 0;
         for (n, group) in menu.groups.iter().enumerate() {
             if n > 0 {
-                list = list.child(div().my(px(4.)).h(px(1.)).bg(theme.overlay(0.12)));
+                list = list.child(
+                    div()
+                        .mx(px(14.))
+                        .my(px(5.))
+                        .h(px(1.))
+                        .bg(theme.overlay(0.1)),
+                );
             }
             for item in group {
                 let highlighted = menu.highlighted == Some(index);
@@ -508,9 +518,9 @@ impl Workspace {
                     .items_center()
                     .justify_between()
                     .gap(px(24.))
-                    .mx(px(4.))
-                    .px(px(10.))
-                    .h(px(26.))
+                    .mx(px(5.))
+                    .px(px(9.))
+                    .h(px(28.))
                     .rounded(theme.radius_small())
                     .when(highlighted, |d| {
                         d.bg(theme.primary).text_color(theme.on_primary)

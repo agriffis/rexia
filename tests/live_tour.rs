@@ -170,6 +170,22 @@ fn tour_of_the_main_surfaces() {
         .then_some(())
     });
     h.screenshot("tour-main");
+    let tab = h.wait("the shown tab", |m| {
+        Some(m.view()?.active_window()?.id().to_owned())
+    });
+    let at = h.wait_ui("its sidebar row", |ws| {
+        ws.element_bounds(&format!("side-tab:{tab}"))
+    });
+    let window = h.window;
+    h.cx.update(|cx| {
+        window
+            .update(cx, |ws, _, cx| {
+                ws.open_tab_menu(tab.clone(), at.center(), cx)
+            })
+            .unwrap()
+    });
+    h.screenshot("tour-menu");
+    h.press("escape");
     h.run("client.palette.toggle", Value::Null);
     h.screenshot("tour-palette");
     h.press("escape");
