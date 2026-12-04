@@ -433,8 +433,8 @@ pub fn trail_fill(
             gpui::hsla(0.27, 1., 0.52, fade),
         ),
         CursorShader::Frozen => gradient(
-            gpui::hsla(0.5, 0.85, 0.62, 0.6 * fade),
-            gpui::hsla(0.52, 1., 0.8, fade),
+            gpui::hsla(0.51, 1., 0.58, 0.8 * fade),
+            gpui::hsla(0.53, 1., 0.78, fade),
         ),
     }
 }
@@ -476,9 +476,24 @@ fn fill_shape(window: &mut Window, shape: &[Point<Pixels>], fill: impl Into<Back
     }
 }
 
-/// Layers of the bloom: each a wider, fainter copy of the shape, so together they fall
-/// off smoothly.
-const BLOOM_LAYERS: usize = 6;
+/// How bright the bloom is where it meets the shape.
+const BLOOM_PEAK: f32 = 0.5;
+
+/// The opacity of each bloom layer, outermost first: one layer per pixel of reach, so no
+/// step shows, each adding what the glow gains a pixel further in. Stacked, they fall off
+/// with the square of the distance from the shape.
+fn bloom_layers(reach: f32) -> Vec<(f32, f32)> {
+    let count = reach.ceil().max(1.) as usize;
+    let glow = |distance: f32| BLOOM_PEAK * (1. - distance / reach).max(0.).powi(2);
+    (1..=count)
+        .rev()
+        .map(|layer| {
+            let grow = layer as f32 * reach / count as f32;
+            let inner = (layer - 1) as f32 * reach / count as f32;
+            (grow, glow(inner) - glow(grow))
+        })
+        .collect()
+}
 
 fn paint_between(
     window: &mut Window,
@@ -493,10 +508,9 @@ fn paint_between(
     if reach > 0. {
         let fade = (1. - t).min(0.25) * 4.;
         let color = bloom_color(shader, accent);
-        for layer in (1..=BLOOM_LAYERS).rev() {
-            let grow = px(reach * layer as f32 / BLOOM_LAYERS as f32);
-            let shape = grown_shape(shader, from, to, t, grow);
-            fill_shape(window, &shape, color.opacity(0.15 * fade));
+        for (grow, alpha) in bloom_layers(reach) {
+            let shape = grown_shape(shader, from, to, t, px(grow));
+            fill_shape(window, &shape, color.opacity(alpha * fade));
         }
     }
     let shape = trail_shape(shader, from, to, t);
@@ -565,6 +579,17 @@ mod tests {
         // Warp's leading edge travels too, so early on it hasn't reached the cursor.
         let warp = trail_shape(CursorShader::Warp, from, to, 0.1);
         assert!(warp.iter().all(|p| p.x < px(110.)));
+    }
+
+    #[test]
+    fn bloom_falls_off_a_pixel_at_a_time() {
+        let layers = bloom_layers(16.);
+        assert_eq!(layers.len(), 16, "one layer per pixel");
+        // Together the layers make the peak at the shape's edge.
+        let total: f32 = layers.iter().map(|(_, alpha)| alpha).sum();
+        assert!((total - BLOOM_PEAK).abs() < 1e-4);
+        // Outer layers are fainter than inner ones.
+        assert!(layers[0].1 < layers[15].1);
     }
 
     #[test]
