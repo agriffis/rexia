@@ -68,6 +68,11 @@
               "cargo clippy --locked --all-targets -- -D warnings";
           fmt = sourceApp "fmt" "Format Rust sources" "cargo fmt";
           fmt-check = sourceApp "fmt-check" "Check Rust formatting" "cargo fmt --check";
+          showcase = {
+            type = "app";
+            program = "${pkgs.callPackage ./nix/showcase.nix { }}/bin/rexia-showcase";
+            meta.description = "Render randomized screenshots for rexia.app";
+          };
           check =
             sourceApp "check" "Run formatting, lint and tests"
               "sh -c 'cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked'";

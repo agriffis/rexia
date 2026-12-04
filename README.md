@@ -48,6 +48,7 @@ nix run .#dev         # run from source
 | `nix run .#lint` | Clippy with warnings denied |
 | `nix run .#fmt` / `.#fmt-check` | Format or check Rust sources |
 | `nix run .#check` | Formatting, lint, and tests |
+| `nix run .#showcase -- [SEED]` | Randomized screenshots for rexia.app, in `target/screenshots` |
 | `nix fmt` | Format Nix files |
 | `nix flake check` | Package build with tests, plus format checks |
 
