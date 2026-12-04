@@ -167,7 +167,8 @@ mod tests {
             assert_eq!(response, b"b");
             task.abort();
             assert!(task.await.unwrap_err().is_cancelled());
-            assert!(TcpStream::connect(local).await.is_err());
+            // The port is free again. (Connecting to it could reach itself instead.)
+            drop(TcpListener::bind(local).await.unwrap());
         })
         .await
         .unwrap();
