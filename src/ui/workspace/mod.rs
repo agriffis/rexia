@@ -260,6 +260,8 @@ pub struct Workspace {
     host_filter_open: bool,
     /// The Settings choice whose menu is open, by its row's ID.
     settings_choice: Option<&'static str>,
+    /// The Settings slider being dragged.
+    slider_drag: Option<preferences::SliderDrag>,
     sessions_scroll: gpui::ScrollHandle,
     sidebar_scroll_target: Option<String>,
     sidebar_scroll_pending: bool,
@@ -489,6 +491,7 @@ impl Workspace {
             loaded_sessions: HashSet::new(),
             host_filter_open: false,
             settings_choice: None,
+            slider_drag: None,
             sessions_scroll: gpui::ScrollHandle::new(),
             sidebar_scroll_target: None,
             sidebar_scroll_pending: false,

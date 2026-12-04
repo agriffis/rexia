@@ -21,8 +21,8 @@ use crate::{
     },
 };
 use gpui::{
-    AnyElement, Context, Div, Entity, FontWeight, Keystroke, SharedString, Stateful, Subscription,
-    Window, anchored, deferred, div, point, prelude::*, px,
+    AnyElement, Context, Div, Entity, FontWeight, Keystroke, Pixels, SharedString, Stateful,
+    Subscription, Window, anchored, deferred, div, point, prelude::*, px,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,11 +131,6 @@ pub struct SettingsPage {
     _subscriptions: [Subscription; 10],
 }
 
-/// The sound volume one step up or down, on tenths and within 0 to 100%.
-fn step_volume(settings: &Settings, by: f32) -> f32 {
-    (((settings.notifications.sound_volume + by) * 10.).round() / 10.).clamp(0., 1.)
-}
-
 fn state_mut(settings: &mut Settings, state: ProgramState) -> &mut StateActivity {
     let n = &mut settings.notifications;
     match state {
@@ -211,8 +206,9 @@ pub(super) fn row_with(
         .flex()
         .items_center()
         .gap(px(16.))
+        .min_h(px(32.))
         .px(px(12.))
-        .py(px(9.))
+        .py(px(4.))
         .border_b_1()
         .border_color(theme.overlay(0.06))
         .child(
@@ -298,6 +294,41 @@ pub(super) fn segment(
         })
         .child(label.to_owned())
 }
+
+/// A setting drawn as a slider: where it sits, as a fraction of the track, and how a
+/// fraction sets it. Settings with a few values snap to evenly spaced stops.
+#[derive(Clone, Copy)]
+pub(super) struct Slider {
+    fraction: f32,
+    set: fn(&mut Settings, f32),
+    stops: Option<u8>,
+}
+
+impl Slider {
+    pub(super) fn new(fraction: f32, set: fn(&mut Settings, f32)) -> Self {
+        Self {
+            fraction: fraction.clamp(0., 1.),
+            set,
+            stops: None,
+        }
+    }
+
+    pub(super) fn stops(mut self, count: u8) -> Self {
+        self.stops = Some(count.max(2));
+        self
+    }
+}
+
+/// The slider being dragged, which follows the pointer until the button comes up.
+#[derive(Clone, Copy)]
+pub(crate) struct SliderDrag {
+    id: &'static str,
+    set: fn(&mut Settings, f32),
+    stops: Option<u8>,
+}
+
+const SLIDER_WIDTH: f32 = 160.;
+const SLIDER_KNOB: f32 = 14.;
 
 /// A value between − and + buttons in one inset control.
 fn stepper(
@@ -868,7 +899,11 @@ impl Workspace {
                 .children(buttons)
                 .into_any_element()
         } else {
-            self.choice_menu(id, options, current, set, theme, cx)
+            let options: Vec<_> = options
+                .iter()
+                .map(|(value, label)| (*value, SharedString::from(*label)))
+                .collect();
+            self.choice_menu(id, &options, current, set, theme, cx)
         };
         row(id, title, detail, theme)
             .child(control)
@@ -880,7 +915,7 @@ impl Workspace {
     fn choice_menu<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
-        options: &[(T, &'static str)],
+        options: &[(T, SharedString)],
         current: T,
         set: fn(&mut Settings, T),
         theme: &Theme,
@@ -890,7 +925,7 @@ impl Workspace {
         let shown = options
             .iter()
             .find(|(value, _)| *value == current)
-            .map_or("", |(_, label)| *label);
+            .map_or(SharedString::default(), |(_, label)| label.clone());
         let menu = open.then(|| {
             let rows = options.iter().enumerate().map(|(index, (value, label))| {
                 let value = *value;
@@ -912,7 +947,7 @@ impl Workspace {
                             .text_color(theme.text)
                             .when(value != current, |d| d.invisible()),
                     )
-                    .child(*label)
+                    .child(label.clone())
                     .on_click(cx.listener(move |ws, _, _, cx| {
                         ws.settings_choice = None;
                         ws.update_settings(|s| set(s, value), cx)
@@ -980,43 +1015,191 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The terminal font's upright faces, such as Light, Regular and Medium: choosing one
-    /// sets the weight.
-    fn font_style_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let faces = self
+    /// Style, size, weight and line height side by side, as Rex groups its typography.
+    /// Choosing a style, one of the font's upright faces, sets the weight.
+    fn font_grid(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let faces: Vec<(u16, SharedString)> = self
             .font_faces
             .as_ref()
-            .map(|(_, faces)| faces.clone())
+            .map(|(_, faces)| {
+                faces
+                    .iter()
+                    .map(|face| (face.weight, SharedString::from(face.name.clone())))
+                    .collect()
+            })
             .unwrap_or_default();
-        let current = self.font.weight as u16;
-        let detail = if faces.len() > 1 {
-            "The face of the terminal font ordinary text uses."
+        let weight = self.font.weight as u16;
+        let style = if faces.is_empty() {
+            div()
+                .text_size(px(12.5))
+                .text_color(theme.text_muted)
+                .child(fonts::weight_name(weight))
+                .into_any_element()
         } else {
-            "This font has one upright face; Font weight still asks for others."
+            self.choice_menu(
+                "font-style",
+                &faces,
+                weight,
+                |s, weight| s.terminal.font_weight = Some(weight),
+                theme,
+                cx,
+            )
         };
-        let mut choices = div()
+        let cell = |label: &'static str, control: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_muted)
+                        .child(label),
+                )
+                .child(div().flex().child(control))
+        };
+        let t = &self.settings.terminal;
+        div()
+            .id("font-grid")
             .flex()
-            .flex_wrap()
-            .gap(px(6.))
-            .max_w(px(360.))
-            .justify_end();
-        for face in faces {
-            let weight = face.weight;
-            choices = choices.child(
-                segment(
-                    format!("font-face-{}", face.name),
-                    &face.name,
-                    face.weight == current,
+            .gap(px(12.))
+            .px(px(12.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(theme.overlay(0.06))
+            .child(cell("Style", style))
+            .child(cell(
+                "Size",
+                stepper(
+                    "font-size",
+                    format!("{:.0} pt", self.font.size),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| {
+                                let size = s
+                                    .terminal
+                                    .font_size
+                                    .unwrap_or(fonts::TerminalFont::DEFAULT_SIZE);
+                                s.terminal.font_size = Some((size - 1.).max(6.));
+                            },
+                            cx,
+                        )
+                    }),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| {
+                                let size = s
+                                    .terminal
+                                    .font_size
+                                    .unwrap_or(fonts::TerminalFont::DEFAULT_SIZE);
+                                s.terminal.font_size = Some((size + 1.).min(72.));
+                            },
+                            cx,
+                        )
+                    }),
                     theme,
                 )
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.update_settings(|s| s.terminal.font_weight = Some(weight), cx)
-                })),
-            );
-        }
-        row("font-style", "Font style", detail, theme)
-            .child(choices)
-            .children(self.reset_setting_control("font-weight", theme, cx))
+                .into_any_element(),
+            ))
+            .child(cell(
+                "Weight",
+                stepper(
+                    "font-weight",
+                    weight.to_string(),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| {
+                                let weight = s.terminal.font_weight.unwrap_or(400);
+                                s.terminal.font_weight = Some(weight.saturating_sub(100).max(100));
+                            },
+                            cx,
+                        )
+                    }),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| {
+                                let weight = s.terminal.font_weight.unwrap_or(400);
+                                s.terminal.font_weight = Some((weight + 100).min(900));
+                            },
+                            cx,
+                        )
+                    }),
+                    theme,
+                )
+                .into_any_element(),
+            ))
+            .child(cell(
+                "Line height",
+                stepper(
+                    "line-height",
+                    format!("{:.2}×", t.line_height),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| s.terminal.line_height = (s.terminal.line_height - 0.05).max(0.8),
+                            cx,
+                        )
+                    }),
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| s.terminal.line_height = (s.terminal.line_height + 0.05).min(2.0),
+                            cx,
+                        )
+                    }),
+                    theme,
+                )
+                .into_any_element(),
+            ))
+            .into_any_element()
+    }
+
+    /// A few lines in the terminal font and colors, so font changes show as they're made.
+    fn font_preview(&self, theme: &Theme) -> AnyElement {
+        let colors = &theme.terminal;
+        let span = |text: &'static str, ansi: Option<usize>| {
+            div()
+                .text_color(color(ansi.map_or(colors.foreground, |i| colors.ansi[i])))
+                .child(text)
+        };
+        let line = |spans: Vec<Div>| div().flex().whitespace_nowrap().children(spans);
+        div()
+            .id("font-preview")
+            .px(px(12.))
+            .py(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(theme.radius())
+                    .bg(color(colors.background))
+                    .border_1()
+                    .border_color(theme.overlay(0.08))
+                    .overflow_hidden()
+                    .font_family(SharedString::from(self.font.family.clone()))
+                    .font_weight(gpui::FontWeight(self.font.weight))
+                    .text_size(px(self.font.size * 4. / 3.))
+                    .child(line(vec![
+                        span("~/rex ", Some(4)),
+                        span("main ", Some(5)),
+                        span("$ ", None),
+                        span("cargo build && cargo test", None),
+                    ]))
+                    .child(line(vec![
+                        span("   Compiling ", Some(2)),
+                        span("rexia v0.1.0", None),
+                    ]))
+                    .child(line(vec![
+                        span("warning: ", Some(3)),
+                        span("unused variable `frame`", None),
+                    ]))
+                    .child(line(vec![
+                        span("    Finished ", Some(2)),
+                        span("`dev` profile in 4.21s", None),
+                    ])),
+            )
             .into_any_element()
     }
 
@@ -1026,6 +1209,117 @@ impl Workspace {
             .as_ref()
             .map(|(_, faces)| faces.clone())
             .unwrap_or_default()
+    }
+
+    /// A row with a slider and the value it sets.
+    #[allow(clippy::too_many_arguments)]
+    fn slider_row(
+        &self,
+        id: &'static str,
+        title: &str,
+        detail: &str,
+        value: String,
+        slider: Slider,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        row(id, title, detail, theme)
+            .children(self.reset_setting_control(id, theme, cx))
+            .child(self.slider(id, slider, theme, cx))
+            .child(
+                div()
+                    .w(px(44.))
+                    .text_size(px(12.))
+                    .text_color(theme.text_muted)
+                    .child(value),
+            )
+            .into_any_element()
+    }
+
+    fn slider(
+        &self,
+        id: &'static str,
+        slider: Slider,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let track = px(SLIDER_WIDTH - SLIDER_KNOB);
+        let ticks = slider.stops.map(|count| {
+            (0..count).map(move |index| {
+                let at = index as f32 / (count - 1) as f32;
+                div()
+                    .absolute()
+                    .left(px(SLIDER_KNOB / 2.) + track * at - px(1.))
+                    .top(px(13.))
+                    .w(px(2.))
+                    .h(px(4.))
+                    .bg(theme.overlay(0.25))
+            })
+        });
+        div()
+            .id(SharedString::from(format!("{id}-slider")))
+            .relative()
+            .flex_none()
+            .w(px(SLIDER_WIDTH))
+            .h(px(20.))
+            .cursor_pointer()
+            .child(self.track_bounds(format!("slider:{id}"), cx))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(8.))
+                    .left(px(SLIDER_KNOB / 2.))
+                    .w(track)
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(theme.overlay(0.16))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(track * slider.fraction)
+                            .rounded_full()
+                            .bg(theme.primary),
+                    ),
+            )
+            .children(ticks.into_iter().flatten())
+            .child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .left(track * slider.fraction)
+                    .size(px(SLIDER_KNOB))
+                    .rounded_full()
+                    .bg(theme.text)
+                    .shadow_sm(),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let drag = SliderDrag {
+                        id,
+                        set: slider.set,
+                        stops: slider.stops,
+                    };
+                    ws.slider_drag = Some(drag);
+                    ws.slide_to(drag, event.position.x, cx);
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// Set the dragged slider's setting from the pointer's position along its track.
+    fn slide_to(&mut self, drag: SliderDrag, x: Pixels, cx: &mut Context<Self>) {
+        let Some(bounds) = self.element_bounds(&format!("slider:{}", drag.id)) else {
+            return;
+        };
+        let track = bounds.size.width - px(SLIDER_KNOB);
+        let mut fraction = ((x - bounds.left() - px(SLIDER_KNOB / 2.)) / track).clamp(0., 1.);
+        if let Some(count) = drag.stops {
+            let steps = (count - 1) as f32;
+            fraction = (fraction * steps).round() / steps;
+        }
+        self.update_settings(|s| (drag.set)(s, fraction), cx);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1167,17 +1461,26 @@ impl Workspace {
                 theme,
                 cx,
             ),
-                    self.choice_row(
+                    self.slider_row(
                 "sidebar-text-size",
                 "Sidebar text size",
                 "",
-                &[
-                    (SidebarTextSize::Small, "Small"),
-                    (SidebarTextSize::Medium, "Medium"),
-                    (SidebarTextSize::Large, "Large"),
-                ],
-                i.sidebar_text_size,
-                |s, v| s.interface.sidebar_text_size = v,
+                format!("{:.0} pt", i.sidebar_text_size.metrics().1),
+                Slider::new(
+                    match i.sidebar_text_size {
+                        SidebarTextSize::Small => 0.,
+                        SidebarTextSize::Medium => 0.5,
+                        SidebarTextSize::Large => 1.,
+                    },
+                    |s, f| {
+                        s.interface.sidebar_text_size = match (f * 2.).round() as u8 {
+                            0 => SidebarTextSize::Small,
+                            1 => SidebarTextSize::Medium,
+                            _ => SidebarTextSize::Large,
+                        }
+                    },
+                )
+                .stops(3),
                 theme,
                 cx,
             ),
@@ -1256,35 +1559,25 @@ impl Workspace {
                 ],
                 i.minimized_corner, |s, corner| s.interface.minimized_corner = corner, theme, cx,
             ),
-                    self.stepper_row(
+                    self.slider_row(
                 "active-pane-opacity",
                 "Active pane background opacity",
                 "The selected pane while this window is focused. Only its default background color becomes transparent.",
                 format!("{:.0}%", i.active_pane_opacity * 100.),
-                |s| {
-                    let steps = (s.interface.active_pane_opacity * 20.).round();
-                    s.interface.active_pane_opacity = (steps - 1.).max(0.) / 20.;
-                },
-                |s| {
-                    let steps = (s.interface.active_pane_opacity * 20.).round();
-                    s.interface.active_pane_opacity = (steps + 1.).min(20.) / 20.;
-                },
+                Slider::new(i.active_pane_opacity, |s, f| {
+                    s.interface.active_pane_opacity = (f * 20.).round() / 20.
+                }),
                 theme,
                 cx,
             ),
-                    self.stepper_row(
+                    self.slider_row(
                 "inactive-pane-opacity",
                 "Inactive pane background opacity",
                 "Other panes, including every pane in an unfocused window. Blur depends on your compositor.",
                 format!("{:.0}%", i.inactive_pane_opacity * 100.),
-                |s| {
-                    let steps = (s.interface.inactive_pane_opacity * 20.).round();
-                    s.interface.inactive_pane_opacity = (steps - 1.).max(0.) / 20.;
-                },
-                |s| {
-                    let steps = (s.interface.inactive_pane_opacity * 20.).round();
-                    s.interface.inactive_pane_opacity = (steps + 1.).min(20.) / 20.;
-                },
+                Slider::new(i.inactive_pane_opacity, |s, f| {
+                    s.interface.inactive_pane_opacity = (f * 20.).round() / 20.
+                }),
                 theme,
                 cx,
             ),
@@ -1298,19 +1591,15 @@ impl Workspace {
                 cx,
             ),
                     self.highlight_color_row(theme, cx),
-                    self.stepper_row(
+                    self.slider_row(
                 "highlight-opacity",
                 "Highlight opacity",
                 "",
                 format!("{:.0}%", i.highlight_opacity * 100.),
-                |s| {
-                    let v = ((s.interface.highlight_opacity - 0.1) * 10.).round() / 10.;
-                    s.interface.highlight_opacity = v.max(0.2);
-                },
-                |s| {
-                    let v = ((s.interface.highlight_opacity + 0.1) * 10.).round() / 10.;
-                    s.interface.highlight_opacity = v.min(1.);
-                },
+                // Below a fifth the highlight can't be told apart from no highlight.
+                Slider::new((i.highlight_opacity - 0.2) / 0.8, |s, f| {
+                    s.interface.highlight_opacity = ((0.2 + f * 0.8) * 10.).round() / 10.
+                }),
                 theme,
                 cx,
             ),
@@ -1436,59 +1725,12 @@ impl Workspace {
                 theme,
                 cx,
             ),
-            self.stepper_row(
-                "font-size",
-                "Font size",
-                "",
-                format!("{:.0} pt", self.font.size),
-                |s| {
-                    let size = s
-                        .terminal
-                        .font_size
-                        .unwrap_or(fonts::TerminalFont::DEFAULT_SIZE);
-                    s.terminal.font_size = Some((size - 1.).max(6.));
-                },
-                |s| {
-                    let size = s
-                        .terminal
-                        .font_size
-                        .unwrap_or(fonts::TerminalFont::DEFAULT_SIZE);
-                    s.terminal.font_size = Some((size + 1.).min(72.));
-                },
-                theme,
-                cx,
-            ),
-            self.font_style_row(theme, cx),
-            self.stepper_row(
-                "font-weight",
-                "Font weight",
-                "How heavy ordinary text is; bold text draws heavier. Fonts without that \
-                 weight use their nearest face.",
-                {
-                    let weight = self.font.weight as u16;
-                    format!("{weight} {}", fonts::weight_name(weight))
-                },
-                |s| {
-                    let weight = s.terminal.font_weight.unwrap_or(400);
-                    s.terminal.font_weight = Some(weight.saturating_sub(100).max(100));
-                },
-                |s| {
-                    let weight = s.terminal.font_weight.unwrap_or(400);
-                    s.terminal.font_weight = Some((weight + 100).min(900));
-                },
-                theme,
-                cx,
-            ),
-            self.stepper_row(
-                "line-height",
-                "Line height",
-                "",
-                format!("{:.2}×", t.line_height),
-                |s| s.terminal.line_height = (s.terminal.line_height - 0.05).max(0.8),
-                |s| s.terminal.line_height = (s.terminal.line_height + 0.05).min(2.0),
-                theme,
-                cx,
-            ),
+            self.font_grid(theme, cx),
+            self.font_preview(theme),
+        ];
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Padding");
+        rows = vec![
             self.stepper_row(
                 "padding-x",
                 "Padding X",
@@ -1532,6 +1774,10 @@ impl Workspace {
                 theme,
                 cx,
             ),
+        ];
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Cursor");
+        rows = vec![
             self.choice_row(
                 "cursor-style",
                 "Cursor style",
@@ -1588,6 +1834,8 @@ impl Workspace {
             ));
         }
         rows.extend(self.cursor_shader_rows(theme, cx));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Selection");
         rows.push(self.toggle_row(
             "copy-on-select",
             "Copy on select",
@@ -2090,23 +2338,21 @@ impl Workspace {
                         sound::play(Cue::Done, volume);
                     }),
                 )
-                .child(stepper(
+                .child(self.slider(
                     "volume",
-                    format!("{:.0}%", volume * 100.),
-                    cx.listener(|ws, _, _, cx| {
-                        ws.update_settings(
-                            |s| s.notifications.sound_volume = step_volume(s, -0.1),
-                            cx,
-                        )
-                    }),
-                    cx.listener(|ws, _, _, cx| {
-                        ws.update_settings(
-                            |s| s.notifications.sound_volume = step_volume(s, 0.1),
-                            cx,
-                        )
+                    Slider::new(volume, |s, f| {
+                        s.notifications.sound_volume = (f * 20.).round() / 20.
                     }),
                     theme,
+                    cx,
                 ))
+                .child(
+                    div()
+                        .w(px(36.))
+                        .text_size(px(12.))
+                        .text_color(theme.text_muted)
+                        .child(format!("{:.0}%", volume * 100.)),
+                )
                 .into_any_element(),
         );
         // What each reported state does: its tab mark, a notification, a sound.
@@ -2457,6 +2703,19 @@ impl Workspace {
         div()
             .flex()
             .size_full()
+            .on_mouse_move(cx.listener(|ws, event: &gpui::MouseMoveEvent, _, cx| {
+                if let Some(drag) = ws.slider_drag {
+                    if event.pressed_button == Some(gpui::MouseButton::Left) {
+                        ws.slide_to(drag, event.position.x, cx);
+                    } else {
+                        ws.slider_drag = None;
+                    }
+                }
+            }))
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|ws, _, _, _| ws.slider_drag = None),
+            )
             .child(nav)
             .child(
                 div()
