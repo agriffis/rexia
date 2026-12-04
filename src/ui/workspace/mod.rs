@@ -1437,7 +1437,7 @@ impl Workspace {
                         .pr(px(4.))
                         .rounded(theme.radius())
                         .cursor_pointer()
-                        .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
+                        .when(hover, |d| d.hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER))))
                         .child(self.track_bounds(format!("host-disclosure:{host_id}"), cx))
                         .on_click(cx.listener({
                             let host_id = host_id.clone();
@@ -1549,7 +1549,7 @@ impl Workspace {
                             .rounded(theme.radius())
                             .cursor_pointer()
                             .text_color(theme.text_muted)
-                            .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
+                            .when(hover, |d| d.hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER))))
                             .when(grabbed, |d| d.bg(theme.overlay(0.16)))
                             .child(
                                 div()
@@ -1673,7 +1673,7 @@ impl Workspace {
                             selected && view.active_window_id.as_deref() == Some(window.id());
                         let window_id = window.id().to_owned();
                         let (label, path) = titles::sidebar_tab_title(window, model);
-                        let active_fill = theme.overlay(0.09);
+                        let active_fill = theme.overlay(SIDEBAR_SELECTED);
                         let (offset, grabbed) =
                             preview.as_ref().map_or((px(0.), false), |preview| {
                                 preview.placement(&window_id, cx.reduce_motion())
@@ -1696,12 +1696,13 @@ impl Workspace {
                                 .text_size(px(tab_text))
                                 .when(active, |d| {
                                     d.bg(active_fill)
-                                        .border_color(theme.overlay(0.06))
+                                        .border_color(theme.overlay(0.08))
                                         .text_color(theme.text)
                                 })
                                 .when(!active, |d| {
-                                    d.text_color(theme.text.opacity(0.85))
-                                        .when(hover, |d| d.hover(|d| d.bg(theme.overlay(0.05))))
+                                    d.text_color(theme.text.opacity(0.85)).when(hover, |d| {
+                                        d.hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER)))
+                                    })
                                 })
                                 .when(grabbed, |d| {
                                     d.bg(host_surface.blend(active_fill))
@@ -2798,6 +2799,11 @@ fn resize_pane(session: &str, divider: &view::Divider) -> (&'static str, Value) 
         }),
     )
 }
+
+/// Sidebar row tints over the sidebar surface. They have to show on near-black themes, and
+/// the selected tab stays a step above a hovered row.
+const SIDEBAR_HOVER: f32 = 0.1;
+const SIDEBAR_SELECTED: f32 = 0.15;
 
 const HEADER_GAP: f32 = 6.;
 const HEADER_PADDING: f32 = 8.;
