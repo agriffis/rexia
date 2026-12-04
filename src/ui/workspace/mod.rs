@@ -3250,8 +3250,11 @@ impl Render for Workspace {
                 .p(px(10.))
                 .rounded(theme.radius())
                 .bg(theme.surface_high)
-                .when(theme.popup_borders, |d| {
-                    d.border(theme.border_width).border_color(theme.border)
+                .border(theme.border_width)
+                .border_color(if theme.popup_borders {
+                    theme.border
+                } else {
+                    theme.overlay(0.1)
                 })
                 .when(theme.popup_shadows, |d| d.shadow_lg())
                 .child(if copy_link.is_some() {
