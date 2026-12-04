@@ -1,6 +1,7 @@
 //! Cursor shaders: a trail drawn behind the cursor when it jumps, in one of several
-//! effects. GPUI has no custom GPU shaders, so each effect is a filled shape between where
-//! the cursor was and where it is, with its own color, taper and fade.
+//! effects modeled on Rex for Mac's. GPUI has no custom GPU shaders, so each effect is a
+//! filled shape between where the cursor was and where it is, with its own color, taper
+//! and timing; glowing ones stack faint, wider copies of the shape as their bloom.
 use crate::settings::CursorShader;
 use gpui::{
     Background, Bounds, FocusHandle, Hsla, PathBuilder, Pixels, Point, Window, linear_color_stop,
@@ -76,42 +77,114 @@ impl CursorShader {
     pub fn description(self) -> &'static str {
         match self {
             CursorShader::Warp => "The cursor stretches to where it's going, then snaps after it",
-            CursorShader::Sweep => "A band between both places that fades where it is",
-            CursorShader::Comet => "A tail narrowing behind a glowing head",
-            CursorShader::Blaze => "A fiery tail, yellow at the cursor and red behind",
-            CursorShader::Tapered => "A tail that narrows to a point",
-            CursorShader::Rainbow => "A tail that runs through the colors",
-            CursorShader::Gradient => "The cursor's color fading into the accent",
+            CursorShader::Sweep => "A band that sweeps in after the cursor",
+            CursorShader::Comet => "A thin tail behind a bright head",
+            CursorShader::Blaze => "A glowing band that lingers, then follows",
+            CursorShader::Tapered => "A glowing tail that fades as it follows",
+            CursorShader::Rainbow => "A wedge running from green to orange",
+            CursorShader::Gradient => "A green wedge that narrows behind the cursor",
             CursorShader::Frozen => "An icy band that lingers and melts",
         }
     }
 
-    /// How long the trail lasts.
+    /// How long the trail lasts, as Rex's do.
     pub fn duration(self) -> Duration {
         Duration::from_millis(match self {
-            CursorShader::Warp | CursorShader::Tapered => 160,
-            CursorShader::Sweep | CursorShader::Gradient => 220,
-            CursorShader::Comet | CursorShader::Blaze | CursorShader::Rainbow => 280,
-            CursorShader::Frozen => 420,
+            CursorShader::Warp | CursorShader::Sweep => 200,
+            CursorShader::Comet => 220,
+            CursorShader::Gradient => 240,
+            CursorShader::Blaze | CursorShader::Tapered | CursorShader::Frozen => 320,
+            CursorShader::Rainbow => 450,
         })
     }
 
-    /// Whether the tail narrows to a point rather than keeping the cursor's height.
-    fn tapers(self) -> bool {
-        matches!(
-            self,
-            CursorShader::Comet
-                | CursorShader::Blaze
-                | CursorShader::Tapered
-                | CursorShader::Rainbow
-        )
+    /// How the effect draws, as a recipe the painter follows.
+    fn look(self) -> Look {
+        let look = Look {
+            tail: Tail::Band { start: 1., end: 1. },
+            head: 1.,
+            hold: 0.,
+            head_lags: false,
+            bloom: 0.,
+            bright_head: false,
+        };
+        match self {
+            CursorShader::Warp => Look {
+                tail: Tail::Band {
+                    start: 0.15,
+                    end: 1.,
+                },
+                head_lags: true,
+                ..look
+            },
+            CursorShader::Sweep => look,
+            CursorShader::Comet => Look {
+                tail: Tail::Point,
+                head: 0.5,
+                bloom: 10.,
+                ..look
+            },
+            CursorShader::Blaze | CursorShader::Frozen => Look {
+                hold: 0.35,
+                bloom: 16.,
+                bright_head: true,
+                ..look
+            },
+            CursorShader::Tapered => Look {
+                tail: Tail::Band {
+                    start: 0.8,
+                    end: 0.4,
+                },
+                hold: 0.35,
+                bloom: 10.,
+                bright_head: true,
+                ..look
+            },
+            CursorShader::Rainbow => Look {
+                tail: Tail::Point,
+                ..look
+            },
+            CursorShader::Gradient => Look {
+                tail: Tail::Band { start: 1., end: 0. },
+                ..look
+            },
+        }
     }
+}
 
-    /// Whether the tail stays where the cursor was while the band fades, rather than
-    /// catching up with the cursor.
-    fn stays(self) -> bool {
-        matches!(self, CursorShader::Sweep | CursorShader::Frozen)
-    }
+/// What the trail's far end is: a band whose height, as a share of the cursor's, goes
+/// from `start` to `end` as the tail follows; or a point.
+#[derive(Clone, Copy)]
+enum Tail {
+    Band { start: f32, end: f32 },
+    Point,
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    tail: Tail,
+    /// The share of the cursor's height the trail's near end has.
+    head: f32,
+    /// The share of the duration the whole trail holds before its tail starts to follow.
+    hold: f32,
+    /// Whether the leading edge also travels, so the cursor seems to stretch.
+    head_lags: bool,
+    /// How far the glow reaches past the shape, in pixels.
+    bloom: f32,
+    /// Whether a bright line marks the cursor at the trail's head.
+    bright_head: bool,
+}
+
+/// `rect` at `share` of its height, about its middle.
+fn narrow(rect: Bounds<Pixels>, share: f32) -> Bounds<Pixels> {
+    let height = rect.size.height * share;
+    Bounds::new(
+        point(
+            rect.origin.x,
+            rect.origin.y + (rect.size.height - height) / 2.,
+        ),
+        gpui::size(rect.size.width, height),
+    )
 }
 
 impl Trail {
@@ -210,6 +283,14 @@ fn corners(rect: Bounds<Pixels>) -> [Point<Pixels>; 4] {
     ]
 }
 
+/// `rect` grown by `by` on every side.
+fn inflate(rect: Bounds<Pixels>, by: Pixels) -> Bounds<Pixels> {
+    Bounds::new(
+        rect.origin - point(by, by),
+        rect.size + gpui::size(by * 2., by * 2.),
+    )
+}
+
 /// The convex hull of `points`, counterclockwise (Andrew's monotone chain).
 pub fn hull(mut points: Vec<Point<Pixels>>) -> Vec<Point<Pixels>> {
     points.sort_by(|a, b| {
@@ -244,40 +325,80 @@ pub fn hull(mut points: Vec<Point<Pixels>>) -> Vec<Point<Pixels>> {
     lower
 }
 
-/// The trail's outline at progress `t`, between the cursor's old and new cells.
+/// Where the trail's two ends are at progress `t`: the head, a rectangle at or heading
+/// for the cursor, and the tail, a rectangle (possibly a point) on its way from where the
+/// cursor was.
+fn ends(
+    shader: CursorShader,
+    from: Bounds<Pixels>,
+    to: Bounds<Pixels>,
+    t: f32,
+) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    let look = shader.look();
+    let follow = ease_out(((t - look.hold) / (1. - look.hold)).clamp(0., 1.));
+    let head = if look.head_lags {
+        // The leading edge runs ahead of the tail and reaches the cursor first.
+        Bounds::new(
+            lerp(from.origin, to.origin, ease_out((t * 1.8).min(1.))),
+            to.size,
+        )
+    } else {
+        to
+    };
+    let head = narrow(head, look.head);
+    let along = lerp(from.origin, to.origin, follow);
+    let tail = match look.tail {
+        Tail::Band { start, end } => narrow(
+            Bounds::new(along, from.size),
+            start + (end - start) * follow,
+        ),
+        Tail::Point => {
+            let center = lerp(from.center(), to.center(), follow);
+            Bounds::new(center, gpui::size(px(0.), px(0.)))
+        }
+    };
+    (head, tail)
+}
+
+/// The trail's outline at progress `t`, between the cursor's old and new cells, grown by
+/// `grow` on every side.
 pub fn trail_shape(
     shader: CursorShader,
     from: Bounds<Pixels>,
     to: Bounds<Pixels>,
     t: f32,
 ) -> Vec<Point<Pixels>> {
-    let eased = ease_out(t);
-    let mut points = corners(to).to_vec();
-    if shader.tapers() {
-        // The tail's point runs after the cursor.
-        points.push(lerp(from.center(), to.center(), eased));
-    } else {
-        let tail = if shader.stays() {
-            from
-        } else {
-            Bounds::new(lerp(from.origin, to.origin, eased), from.size)
-        };
-        points.extend(corners(tail));
-    }
-    hull(points)
+    let (head, tail) = ends(shader, from, to, t);
+    hull([corners(head), corners(tail)].concat())
+}
+
+fn grown_shape(
+    shader: CursorShader,
+    from: Bounds<Pixels>,
+    to: Bounds<Pixels>,
+    t: f32,
+    grow: Pixels,
+) -> Vec<Point<Pixels>> {
+    let (head, tail) = ends(shader, from, to, t);
+    hull([corners(inflate(head, grow)), corners(inflate(tail, grow))].concat())
+}
+
+/// Accent mixed toward white, for the bright core of glowing trails.
+fn lighten(color: Hsla, by: f32) -> Hsla {
+    gpui::hsla(color.h, color.s, color.l + (0.95 - color.l) * by, color.a)
 }
 
 /// What the trail is filled with at progress `t`: a solid color or a gradient running
-/// from the tail toward the cursor.
+/// from the tail toward the cursor. The trail fades only in its last moments, as Rex's do.
 pub fn trail_fill(
     shader: CursorShader,
     from: Bounds<Pixels>,
     to: Bounds<Pixels>,
     t: f32,
-    cursor: Hsla,
+    _cursor: Hsla,
     accent: Hsla,
 ) -> Background {
-    let fade = 1. - t;
+    let fade = (1. - t).min(0.25) * 4.;
     let along = {
         // CSS angles: 0 points up, 90 right; the gradient's end is at the cursor.
         let dx = f32::from(to.center().x - from.center().x);
@@ -292,46 +413,39 @@ pub fn trail_fill(
         )
     };
     match shader {
-        CursorShader::Warp | CursorShader::Tapered => cursor.opacity(0.75 * fade).into(),
-        CursorShader::Sweep => cursor.opacity(0.45 * fade).into(),
-        CursorShader::Comet => gradient(cursor.opacity(0.), cursor.opacity(0.85 * fade)),
-        CursorShader::Blaze => gradient(
-            gpui::hsla(0.0, 0.95, 0.45, 0.),
-            gpui::hsla(0.12, 1., 0.6, 0.95 * fade),
-        ),
-        CursorShader::Rainbow => {
-            let hue = (t * 1.5) % 1.;
-            gradient(
-                gpui::hsla((hue + 0.5) % 1., 0.9, 0.6, 0.15 * fade),
-                gpui::hsla(hue, 0.9, 0.6, 0.9 * fade),
-            )
+        CursorShader::Warp | CursorShader::Sweep => accent.opacity(fade).into(),
+        CursorShader::Comet => {
+            let core = lighten(accent, 0.75);
+            gradient(core.opacity(0.), core.opacity(0.95 * fade))
         }
-        CursorShader::Gradient => gradient(accent.opacity(0.2 * fade), cursor.opacity(0.85 * fade)),
+        CursorShader::Blaze => gradient(
+            accent.opacity(0.85 * fade),
+            lighten(accent, 0.15).opacity(fade),
+        ),
+        CursorShader::Tapered => gradient(accent.opacity(0.), accent.opacity(0.95 * fade)),
+        // The colors run toward orange as the tail draws in.
+        CursorShader::Rainbow => gradient(
+            gpui::hsla(0.33 - 0.15 * t, 1., 0.42, fade),
+            gpui::hsla(0.07 - 0.05 * t, 1., 0.55, fade),
+        ),
+        CursorShader::Gradient => gradient(
+            gpui::hsla(0.29, 1., 0.48, fade),
+            gpui::hsla(0.27, 1., 0.52, fade),
+        ),
         CursorShader::Frozen => gradient(
-            gpui::hsla(0.55, 0.9, 0.85, 0.15 * fade),
-            gpui::hsla(0.53, 0.85, 0.65, 0.7 * fade),
+            gpui::hsla(0.5, 0.85, 0.62, 0.6 * fade),
+            gpui::hsla(0.52, 1., 0.8, fade),
         ),
     }
 }
 
-/// A glow around the cursor's new place, for the effects that have one.
-fn glow(
-    shader: CursorShader,
-    to: Bounds<Pixels>,
-    t: f32,
-    cursor: Hsla,
-) -> Option<(Bounds<Pixels>, Hsla)> {
-    let color = match shader {
-        CursorShader::Comet => cursor,
-        CursorShader::Blaze => gpui::hsla(0.08, 1., 0.55, 1.),
-        _ => return None,
-    };
-    let grow = px(6.) * (1. - t);
-    let area = Bounds::new(
-        to.origin - point(grow, grow),
-        to.size + gpui::size(grow * 2., grow * 2.),
-    );
-    Some((area, color.opacity(0.35 * (1. - t))))
+/// The color of a glowing trail's bloom.
+fn bloom_color(shader: CursorShader, accent: Hsla) -> Hsla {
+    match shader {
+        CursorShader::Frozen => gpui::hsla(0.54, 1., 0.6, 1.),
+        CursorShader::Comet => lighten(accent, 0.5),
+        _ => accent,
+    }
 }
 
 /// Paint `trail` at progress `t`, its cells placed by `cell_bounds`.
@@ -347,6 +461,25 @@ pub fn paint_trail(
     paint_between(window, trail.shader, t, from, to, cursor, accent);
 }
 
+fn fill_shape(window: &mut Window, shape: &[Point<Pixels>], fill: impl Into<Background>) {
+    if shape.len() < 3 {
+        return;
+    }
+    let mut path = PathBuilder::fill();
+    path.move_to(shape[0]);
+    for &p in &shape[1..] {
+        path.line_to(p);
+    }
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, fill);
+    }
+}
+
+/// Layers of the bloom: each a wider, fainter copy of the shape, so together they fall
+/// off smoothly.
+const BLOOM_LAYERS: usize = 6;
+
 fn paint_between(
     window: &mut Window,
     shader: CursorShader,
@@ -356,20 +489,40 @@ fn paint_between(
     cursor: Hsla,
     accent: Hsla,
 ) {
-    let shape = trail_shape(shader, from, to, t);
-    if shape.len() >= 3 {
-        let mut path = PathBuilder::fill();
-        path.move_to(shape[0]);
-        for &p in &shape[1..] {
-            path.line_to(p);
-        }
-        path.close();
-        if let Ok(path) = path.build() {
-            window.paint_path(path, trail_fill(shader, from, to, t, cursor, accent));
+    let reach = shader.look().bloom;
+    if reach > 0. {
+        let fade = (1. - t).min(0.25) * 4.;
+        let color = bloom_color(shader, accent);
+        for layer in (1..=BLOOM_LAYERS).rev() {
+            let grow = px(reach * layer as f32 / BLOOM_LAYERS as f32);
+            let shape = grown_shape(shader, from, to, t, grow);
+            fill_shape(window, &shape, color.opacity(0.15 * fade));
         }
     }
-    if let Some((area, color)) = glow(shader, to, t, cursor) {
-        window.paint_quad(gpui::fill(area, color).corner_radii(px(4.)));
+    let shape = trail_shape(shader, from, to, t);
+    fill_shape(
+        window,
+        &shape,
+        trail_fill(shader, from, to, t, cursor, accent),
+    );
+    let fade = (1. - t).min(0.25) * 4.;
+    if shader == CursorShader::Comet {
+        // A bright, rounded head on the cursor.
+        let head = Bounds::new(
+            to.origin,
+            gpui::size(px(5.).min(to.size.width), to.size.height),
+        );
+        window.paint_quad(
+            gpui::fill(head, lighten(accent, 0.85).opacity(fade))
+                .corner_radii(head.size.width / 2.),
+        );
+    } else if shader.look().bright_head {
+        // A bright line where the cursor is, as Rex's glowing trails have.
+        let line = Bounds::new(to.origin, gpui::size(px(2.5), to.size.height));
+        window.paint_quad(gpui::fill(
+            line,
+            lighten(bloom_color(shader, accent), 0.7).opacity(fade),
+        ));
     }
 }
 
@@ -394,16 +547,24 @@ mod tests {
     #[test]
     fn shapes_follow_their_effect() {
         let (from, to) = (cell(0., 0.), cell(100., 0.));
-        // Warp: the tail catches up, so by the end only the cursor's cell is left.
-        let end = trail_shape(CursorShader::Warp, from, to, 1.);
-        assert!(end.iter().all(|p| p.x >= px(100.)), "{end:?}");
-        // Sweep stays where it started while it fades.
-        let sweep = trail_shape(CursorShader::Sweep, from, to, 0.9);
-        assert!(sweep.contains(&point(px(0.), px(0.))));
-        // Tapered: the tail is a point, so the outline is the cell plus that point.
-        let tapered = trail_shape(CursorShader::Tapered, from, to, 0.);
-        assert_eq!(tapered.len(), 5);
-        assert!(tapered.contains(&point(px(5.), px(10.))));
+        // By the end every trail has drawn in to the cursor's cell.
+        for shader in CursorShader::ALL {
+            let end = trail_shape(shader, from, to, 1.);
+            assert!(end.iter().all(|p| p.x >= px(100.)), "{shader:?}: {end:?}");
+        }
+        // Blaze holds its whole length for a moment before the tail follows.
+        let held = trail_shape(CursorShader::Blaze, from, to, 0.2);
+        assert!(held.contains(&point(px(0.), px(0.))));
+        // Sweep's tail starts following at once.
+        let sweep = trail_shape(CursorShader::Sweep, from, to, 0.2);
+        assert!(sweep.iter().all(|p| p.x > px(0.)));
+        // Wedges end in a point: the cell's corners plus one.
+        let wedge = trail_shape(CursorShader::Rainbow, from, to, 0.);
+        assert_eq!(wedge.len(), 5);
+        assert!(wedge.contains(&point(px(5.), px(10.))));
+        // Warp's leading edge travels too, so early on it hasn't reached the cursor.
+        let warp = trail_shape(CursorShader::Warp, from, to, 0.1);
+        assert!(warp.iter().all(|p| p.x < px(110.)));
     }
 
     #[test]
