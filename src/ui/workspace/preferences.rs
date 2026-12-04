@@ -1087,7 +1087,7 @@ impl Workspace {
                     self.choice_row(
                 "toolbar-layout",
                 "Toolbar layout",
-                "Tabs above the panes, or down the sidebar on either side.",
+                "",
                 &[
                     (ToolbarLayout::Above, "Above"),
                     (ToolbarLayout::Left, "Left side"),
@@ -1107,7 +1107,7 @@ impl Workspace {
                     self.choice_row(
                 "toolbar-behavior",
                 "Toolbar behavior",
-                "Show on hover hides it until the pointer reaches the window's top edge.",
+                "",
                 &[
                     (ToolbarBehavior::Always, "Always"),
                     (ToolbarBehavior::Hover, "On hover"),
@@ -1121,7 +1121,7 @@ impl Workspace {
                     self.toggle_row(
                 "tabs-fill",
                 "Tabs fill available space",
-                "Tabs above the panes share the tab bar equally.",
+                "",
                 |s| s.interface.tabs_fill,
                 |s, v| s.interface.tabs_fill = v,
                 theme,
@@ -1130,7 +1130,7 @@ impl Workspace {
                     self.choice_row(
                 "tab-icon-color",
                 "Use color for tab icons",
-                "Which tab icons draw in their program's colors.",
+                "",
                 &[
                     (TabIconColor::Always, "Always"),
                     (TabIconColor::ActivePanes, "Active panes"),
@@ -1145,7 +1145,7 @@ impl Workspace {
                     self.stepper_row(
                 "tab-icons",
                 "Show tab icons",
-                "Pane icons per tab: up to three in vertical tabs, five in horizontal tabs.",
+                "Up to three in vertical tabs and five in horizontal tabs.",
                 i.tab_icons.to_string(),
                 |s| s.interface.tab_icons = s.interface.tab_icons.saturating_sub(1),
                 |s| s.interface.tab_icons = (s.interface.tab_icons + 1).min(5),
@@ -1161,7 +1161,7 @@ impl Workspace {
                     self.toggle_row(
                 "sidebar",
                 "Show sidebar",
-                "Hosts and sessions, or program activity, beside the panes.",
+                "",
                 |s| s.interface.sidebar,
                 |s, v| s.interface.sidebar = v,
                 theme,
@@ -1170,7 +1170,7 @@ impl Workspace {
                     self.choice_row(
                 "sidebar-text-size",
                 "Sidebar text size",
-                "The size of session and tab titles in the sidebar.",
+                "",
                 &[
                     (SidebarTextSize::Small, "Small"),
                     (SidebarTextSize::Medium, "Medium"),
@@ -1222,7 +1222,7 @@ impl Workspace {
                     self.choice_row(
                 "pane-style",
                 "Pane style",
-                "Spacing between panes.",
+                "",
                 &[
                     (PaneStyle::Comfortable, "Comfortable"),
                     (PaneStyle::Compact, "Compact"),
@@ -1235,7 +1235,7 @@ impl Workspace {
                     self.choice_row(
                 "pane-headers",
                 "Pane headers",
-                "The title and controls above each pane.",
+                "",
                 &[
                     (PaneHeaders::Always, "Always"),
                     (PaneHeaders::Hover, "On hover"),
@@ -1291,7 +1291,7 @@ impl Workspace {
                     self.toggle_row(
                 "highlight",
                 "Highlight active pane edges",
-                "Draw the focused pane's border in the highlight color.",
+                "",
                 |s| s.interface.highlight_active_pane,
                 |s, v| s.interface.highlight_active_pane = v,
                 theme,
@@ -1301,7 +1301,7 @@ impl Workspace {
                     self.stepper_row(
                 "highlight-opacity",
                 "Highlight opacity",
-                "How strongly the highlight draws.",
+                "",
                 format!("{:.0}%", i.highlight_opacity * 100.),
                 |s| {
                     let v = ((s.interface.highlight_opacity - 0.1) * 10.).round() / 10.;
@@ -1317,7 +1317,7 @@ impl Workspace {
                     self.choice_row(
                 "highlight-animation",
                 "Animate active pane highlight",
-                "Fade it in on the newly focused pane, move it there, or switch at once.",
+                "",
                 &[
                     (HighlightAnimation::Fade, "Fade"),
                     (HighlightAnimation::Move, "Move"),
@@ -1331,7 +1331,7 @@ impl Workspace {
                     self.choice_row(
                 "fade",
                 "Fade inactive panes",
-                "Dim the headers, the text, or both of unfocused panes.",
+                "",
                 &[
                     (FadeInactive::Off, "Off"),
                     (FadeInactive::Surface, "Header"),
@@ -1346,7 +1346,7 @@ impl Workspace {
                     self.toggle_row(
                 "fade-inactive-windows",
                 "Fade panes for inactive windows",
-                "While the window isn't focused, its panes fade as inactive panes do.",
+                "",
                 |s| s.interface.fade_inactive_windows,
                 |s, v| s.interface.fade_inactive_windows = v,
                 theme,
@@ -1361,7 +1361,7 @@ impl Workspace {
                     self.toggle_row(
                 "focus-follows-mouse",
                 "Focus follows mouse",
-                "Focus a pane by moving the pointer over it.",
+                "",
                 |s| s.interface.focus_follows_mouse,
                 |s, v| s.interface.focus_follows_mouse = v,
                 theme,
@@ -1401,7 +1401,7 @@ impl Workspace {
                     self.choice_row(
                 "animation-style",
                 "Animation style",
-                "How panes move, open and close, the active border travels, and the sidebar shows or hides.",
+                "",
                 &[
                     (AnimationStyle::Snappy, "Snappy"),
                     (AnimationStyle::Natural, "Natural"),
@@ -1482,7 +1482,7 @@ impl Workspace {
             self.stepper_row(
                 "line-height",
                 "Line height",
-                "Space between terminal lines.",
+                "",
                 format!("{:.2}×", t.line_height),
                 |s| s.terminal.line_height = (s.terminal.line_height - 0.05).max(0.8),
                 |s| s.terminal.line_height = (s.terminal.line_height + 0.05).min(2.0),
@@ -1492,7 +1492,7 @@ impl Workspace {
             self.stepper_row(
                 "padding-x",
                 "Padding X",
-                "Space left and right of the terminal text.",
+                "",
                 format!("{:.0} px", t.padding_x),
                 |s| s.terminal.padding_x = (s.terminal.padding_x - 1.).max(0.),
                 |s| s.terminal.padding_x = (s.terminal.padding_x + 1.).min(48.),
@@ -1502,7 +1502,7 @@ impl Workspace {
             self.stepper_row(
                 "padding-y",
                 "Padding Y",
-                "Space above and below the terminal text.",
+                "",
                 format!("{:.0} px", t.padding_y),
                 |s| s.terminal.padding_y = (s.terminal.padding_y - 1.).max(0.),
                 |s| s.terminal.padding_y = (s.terminal.padding_y + 1.).min(48.),
@@ -1526,7 +1526,7 @@ impl Workspace {
             self.toggle_row(
                 "padding-fill-header",
                 "Include pane header",
-                "Color the pane header to match the program too, while the padding fills.",
+                "",
                 |s| s.terminal.padding_fill_header,
                 |s, v| s.terminal.padding_fill_header = v,
                 theme,
@@ -1535,7 +1535,7 @@ impl Workspace {
             self.choice_row(
                 "cursor-style",
                 "Cursor style",
-                "The cursor programs get until they choose their own.",
+                "",
                 &[
                     (CursorShape::Block, "Block"),
                     (CursorShape::Bar, "Bar"),
@@ -1558,7 +1558,7 @@ impl Workspace {
             self.choice_row(
                 "cursor-blink",
                 "Blink speed",
-                "How fast cursors blink when their program asks them to.",
+                "",
                 &[
                     (BlinkSpeed::Off, "Off"),
                     (BlinkSpeed::Slow, "Slow"),
@@ -1576,7 +1576,7 @@ impl Workspace {
             rows.push(self.stepper_row(
                 "blink-interval",
                 "Blink interval",
-                "The time between blinks.",
+                "",
                 format!("{} ms", t.cursor_blink_ms),
                 |s| {
                     s.terminal.cursor_blink_ms =
@@ -1591,7 +1591,7 @@ impl Workspace {
         rows.push(self.toggle_row(
             "copy-on-select",
             "Copy on select",
-            "Copy selected text to the clipboard as soon as it's selected.",
+            "",
             |s| s.terminal.copy_on_select,
             |s, v| s.terminal.copy_on_select = v,
             theme,
@@ -1601,7 +1601,7 @@ impl Workspace {
         rows.push(self.selection_color_row(
             "selection-foreground",
             "Selection foreground",
-            "The text color inside a selection.",
+            "",
             sel.foreground,
             true,
             |s, v| s.terminal.selection.foreground = v,
@@ -1611,7 +1611,7 @@ impl Workspace {
         rows.push(self.selection_color_row(
             "selection-background",
             "Selection background",
-            "The fill color behind selected text.",
+            "",
             sel.background,
             false,
             |s, v| s.terminal.selection.background = v,
@@ -1621,7 +1621,7 @@ impl Workspace {
         rows.push(self.toggle_row(
             "selection-rounded",
             "Rounded corners",
-            "Round the outer corners of terminal text selections.",
+            "",
             |s| s.terminal.selection.rounded,
             |s, v| s.terminal.selection.rounded = v,
             theme,
@@ -1630,7 +1630,7 @@ impl Workspace {
         rows.push(self.toggle_row(
             "copy-animation",
             "Play animation on copy",
-            "Shine across the selection to confirm each copy.",
+            "",
             |s| s.terminal.selection.copy_animation,
             |s, v| s.terminal.selection.copy_animation = v,
             theme,
@@ -1663,7 +1663,7 @@ impl Workspace {
         rows.push(self.toggle_row(
             "key-hints",
             "Show key sequence hints",
-            "Show the keys that can come next after the first key of a sequence, such as a tmux-style prefix.",
+            "",
             |s| s.terminal.key_hints,
             |s, v| s.terminal.key_hints = v,
             theme,
@@ -1760,7 +1760,7 @@ impl Workspace {
         rows.push(self.stepper_row(
             "character-spacing",
             "Character spacing",
-            "Widen or tighten each character's cell.",
+            "",
             format!("{:+.0} px", t.character_spacing),
             |s| s.terminal.character_spacing = (s.terminal.character_spacing - 1.).max(-4.),
             |s| s.terminal.character_spacing = (s.terminal.character_spacing + 1.).min(16.),
@@ -1779,7 +1779,7 @@ impl Workspace {
         rows.push(self.choice_row(
             "text-styles",
             "Render bold and italic",
-            "Which styled text draws in its style; the rest draws plain.",
+            "",
             &[
                 (TextStyles::Both, "Both"),
                 (TextStyles::BoldOnly, "Bold"),
@@ -1914,24 +1914,19 @@ impl Workspace {
                     )
                 }))
         });
-        row(
-            "highlight-color",
-            "Highlight color",
-            "The accent, the terminal's text color, or one of its 16 colors.",
-            theme,
-        )
-        .children(self.reset_setting_control("highlight-color", theme, cx))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .items_end()
-                .gap(px(6.))
-                .child(div().flex().gap(px(4.)).children(buttons))
-                .child(div().grid().grid_cols(8).gap(px(3.)).children(swatches)),
-        )
-        .into_any_element()
+        row("highlight-color", "Highlight color", "", theme)
+            .children(self.reset_setting_control("highlight-color", theme, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .items_end()
+                    .gap(px(6.))
+                    .child(div().flex().gap(px(4.)).children(buttons))
+                    .child(div().grid().grid_cols(8).gap(px(3.)).children(swatches)),
+            )
+            .into_any_element()
     }
 
     /// A small picture of the window: click where notices should float.
@@ -2004,7 +1999,7 @@ impl Workspace {
             self.toggle_row(
                 "activity-tabs",
                 "Show activity in tabs",
-                "Working dots and attention badges on tabs, sessions and panes.",
+                "",
                 |s| s.notifications.activity_in_tabs,
                 |s, v| s.notifications.activity_in_tabs = v,
                 theme,
@@ -2013,7 +2008,7 @@ impl Workspace {
             self.toggle_row(
                 "include-idle",
                 "Include idle processes in activity",
-                "Keep programs that report idle in the activity list.",
+                "",
                 |s| s.notifications.include_idle,
                 |s, v| s.notifications.include_idle = v,
                 theme,
@@ -2022,7 +2017,7 @@ impl Workspace {
             self.toggle_row(
                 "badge",
                 "Badge launcher icon",
-                "Show how many panes need you on rexia's icon, in docks that support it.",
+                "In docks that support it.",
                 |s| s.notifications.badge,
                 |s, v| s.notifications.badge = v,
                 theme,
@@ -2031,7 +2026,7 @@ impl Workspace {
             self.toggle_row(
                 "sounds",
                 "Play sounds",
-                "Sounds from the desktop's sound theme when a program needs you.",
+                "",
                 |s| s.notifications.sounds,
                 |s, v| s.notifications.sounds = v,
                 theme,
@@ -2042,7 +2037,7 @@ impl Workspace {
             self.toggle_row(
                 "system-notifications",
                 "Show desktop notifications",
-                "Notify through the desktop when a pane out of view needs you.",
+                "",
                 |s| s.notifications.system_notifications,
                 |s, v| s.notifications.system_notifications = v,
                 theme,
@@ -2060,7 +2055,7 @@ impl Workspace {
             self.toggle_row(
                 "tailscale-sign-in",
                 "Tailscale sign-in",
-                "A desktop notification when Rex needs you to sign in to Tailscale.",
+                "",
                 |s| s.notifications.tailscale_sign_in,
                 |s, v| s.notifications.tailscale_sign_in = v,
                 theme,
@@ -2069,7 +2064,7 @@ impl Workspace {
             self.toggle_row(
                 "tailscale-approval",
                 "Tailscale device approval",
-                "A desktop notification when a tailnet admin must approve this device.",
+                "",
                 |s| s.notifications.tailscale_approval,
                 |s, v| s.notifications.tailscale_approval = v,
                 theme,
@@ -2078,7 +2073,7 @@ impl Workspace {
             self.toggle_row(
                 "tailscale-failures",
                 "Tailscale failures",
-                "A desktop notification when Tailscale stops or reports an error.",
+                "",
                 |s| s.notifications.tailscale_failures,
                 |s, v| s.notifications.tailscale_failures = v,
                 theme,

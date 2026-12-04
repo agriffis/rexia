@@ -153,7 +153,7 @@ impl Workspace {
         let mut rows = vec![self.toggle_row(
             "cursor-shaders",
             "Cursor shaders",
-            "Draw a trail behind the cursor when it jumps.",
+            "",
             |s| s.terminal.cursor_shaders,
             |s, v| s.terminal.cursor_shaders = v,
             theme,
