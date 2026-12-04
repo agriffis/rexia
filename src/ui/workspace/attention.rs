@@ -395,6 +395,7 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let motion = self.status_motion(cx);
         let rows = self.activity_rows();
         let mut list = div().flex().flex_col().gap(px(2.));
         let mut last_group = None;
@@ -489,7 +490,7 @@ impl Workspace {
                     )
                     .children(
                         row.mark
-                            .map(|(state, badge)| activity_mark(state, badge, false, theme)),
+                            .map(|(state, badge)| activity_mark(state, badge, motion, theme)),
                     )
                     .on_click(cx.listener(move |ws, _, _, cx| {
                         ws.select_session(host, session.clone(), cx);

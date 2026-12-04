@@ -1194,6 +1194,7 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let motion = self.status_motion(cx);
         let view = model.view();
         let active_window = view.and_then(|v| v.active_window_id.clone());
         let fill = self.settings.interface.tabs_fill;
@@ -1300,7 +1301,7 @@ impl Workspace {
                     .when(muted, |d| d.child(muted_mark(fg, theme)))
                     .children(self.tab_hint_chip(index + 1, false, theme))
                     .children(
-                        activity.map(|(state, badge)| activity_mark(state, badge, false, theme)),
+                        activity.map(|(state, badge)| activity_mark(state, badge, motion, theme)),
                     )
                     .child(
                         div().invisible().group_hover("tab", |d| d.visible()).child(
@@ -1395,6 +1396,7 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let motion = self.status_motion(cx);
         let hover = self.dragging().is_none();
         let (session_text, tab_text, tab_height) =
             self.settings.interface.sidebar_text_size.metrics();
@@ -1571,7 +1573,7 @@ impl Workspace {
                             )
                             .children(
                                 activity.map(|(state, badge)| {
-                                    activity_mark(state, badge, false, theme)
+                                    activity_mark(state, badge, motion, theme)
                                 }),
                             )
                             // Row actions, shown while the pointer is on the row.
@@ -1762,7 +1764,7 @@ impl Workspace {
                                     d.child(muted_mark(theme.text_muted, theme))
                                 })
                                 .children(self.tab_mark(index, window, model).map(
-                                    |(state, badge)| activity_mark(state, badge, false, theme),
+                                    |(state, badge)| activity_mark(state, badge, motion, theme),
                                 ))
                                 // Close, shown while the pointer is on the row.
                                 .when(selected, |d| {
@@ -2449,6 +2451,7 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let motion = self.status_motion(cx);
         let label = titles::pane_title(block, state);
         let status = self.mark_for(self.active, block_id, state);
         let mut muted = if focused {
@@ -2560,7 +2563,7 @@ impl Workspace {
                             .child(label),
                     )
                     .children(
-                        status.map(|(state, badge)| activity_mark(state, badge, false, theme)),
+                        status.map(|(state, badge)| activity_mark(state, badge, motion, theme)),
                     ),
             );
         let surface = if faded {
@@ -2874,19 +2877,20 @@ fn disclosure_color(
     }
 }
 
-/// A dot for working programs; a dot and its word when a program needs the user.
+/// A program's status, as Rex marks it: dots that light in turn while it works, and a
+/// dot and its word when it needs the user, hopping now and then until it gets attention.
 fn activity_mark(
     state: ProgramState,
     badge: &'static str,
-    on_primary: bool,
+    animate: bool,
     theme: &Theme,
 ) -> AnyElement {
-    let tint = if on_primary {
-        theme.on_primary
-    } else {
-        state_color(state, theme)
-    };
+    if state == ProgramState::Working {
+        return working_dots(animate, theme);
+    }
+    let tint = state_color(state, theme);
     let mut mark = div()
+        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -2898,10 +2902,69 @@ fn activity_mark(
     ) {
         mark = mark.child(div().text_size(px(11.)).text_color(tint).child(badge));
     }
+    if animate && matches!(state, ProgramState::Blocked | ProgramState::Error) {
+        return mark
+            .with_animation(
+                "activity-hop",
+                gpui::Animation::new(ATTENTION_HOP_PERIOD).repeat_synced(),
+                |mark, t| mark.top(px(-attention_hop(t))),
+            )
+            .into_any_element();
+    }
     mark.into_any_element()
 }
 
+/// One cycle of the working dots: each lights in turn, then all rest for a beat.
+const WORKING_DOTS_PERIOD: std::time::Duration = std::time::Duration::from_millis(1200);
+/// How often a program waiting on the user hops.
+const ATTENTION_HOP_PERIOD: std::time::Duration = std::time::Duration::from_millis(2400);
+
+fn working_dots(animate: bool, theme: &Theme) -> AnyElement {
+    let dots = (0..3).map(|index| {
+        let dot = dot(theme.text, 4.).opacity(if animate { 0.3 } else { 0.6 });
+        if !animate {
+            return dot.into_any_element();
+        }
+        dot.with_animation(
+            ("working-dot", index),
+            gpui::Animation::new(WORKING_DOTS_PERIOD).repeat_synced(),
+            move |dot, t| dot.opacity(working_dot_opacity(index, t)),
+        )
+        .into_any_element()
+    });
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(2.5))
+        .px(px(2.))
+        .children(dots)
+        .into_any_element()
+}
+
+/// Dot `index`'s opacity at `t` through the cycle: a highlight sweeps left to right over
+/// the first three quarters, and the last quarter is dim.
+fn working_dot_opacity(index: usize, t: f32) -> f32 {
+    let distance = (t * 4. - (index as f32 + 0.5)).abs();
+    0.3 + 0.65 * (1. - distance).clamp(0., 1.)
+}
+
+/// How high a waiting program's mark sits at `t` through its cycle: one short hop at the
+/// start, then still.
+fn attention_hop(t: f32) -> f32 {
+    const HOP: f32 = 0.12;
+    if t >= HOP {
+        return 0.;
+    }
+    3. * (std::f32::consts::PI * t / HOP).sin()
+}
+
 impl Workspace {
+    /// Whether status marks animate: Animation style isn't Off and the desktop allows motion.
+    pub(super) fn status_motion(&self, cx: &App) -> bool {
+        self.settings.interface.animation.duration().is_some() && !cx.reduce_motion()
+    }
+
     /// Where a tab (`tab:ID`, or `side-tab:ID` in the sidebar) or a pane header's title
     /// (`header:BLOCK`) was last drawn, in window coordinates.
     pub fn element_bounds(&self, key: &str) -> Option<Bounds<Pixels>> {
@@ -3414,4 +3477,28 @@ impl Render for Workspace {
 fn notice_summary(message: &str) -> Option<&str> {
     let (first, _) = message.trim().split_once('\n')?;
     Some(first.trim_end())
+}
+
+#[cfg(test)]
+mod status_motion_tests {
+    use super::{attention_hop, working_dot_opacity};
+
+    #[test]
+    fn working_dots_light_in_turn_then_rest() {
+        let brightest = |t: f32| {
+            (0..3)
+                .max_by(|a, b| working_dot_opacity(*a, t).total_cmp(&working_dot_opacity(*b, t)))
+                .unwrap()
+        };
+        assert_eq!([0.125, 0.375, 0.625].map(brightest), [0, 1, 2]);
+        assert!((0..3).all(|i| working_dot_opacity(i, 0.95) < 0.35));
+        assert!((working_dot_opacity(1, 0.375) - 0.95).abs() < 1e-5);
+    }
+
+    #[test]
+    fn waiting_marks_hop_once_per_cycle() {
+        assert_eq!(attention_hop(0.), 0.);
+        assert!((attention_hop(0.06) - 3.).abs() < 1e-4);
+        assert_eq!(attention_hop(0.5), 0.);
+    }
 }
