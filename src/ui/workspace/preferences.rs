@@ -14,7 +14,6 @@ use crate::{
     },
     sound::{self, Cue},
     ui::{
-        components::list_row,
         fonts,
         icons::icon,
         input::{InputEvent, TextInput},
@@ -153,20 +152,22 @@ pub(super) fn row(
         .flex()
         .items_center()
         .gap(px(16.))
-        .py(px(10.))
-        .border_b(theme.border_width)
-        .border_color(theme.overlay(0.08))
+        .px(px(12.))
+        .py(px(9.))
+        .border_b_1()
+        .border_color(theme.overlay(0.06))
         .child(
             div()
                 .flex()
                 .flex_col()
+                .gap(px(1.))
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(14.)).child(title.to_owned()))
+                .child(div().text_size(px(13.)).child(title.to_owned()))
                 .when(!detail.is_empty(), |d| {
                     d.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(11.5))
                             .text_color(theme.text_muted)
                             .child(detail.to_owned()),
                     )
@@ -174,15 +175,56 @@ pub(super) fn row(
         )
 }
 
-/// A muted heading between groups of rows.
-fn section_label(text: &'static str, theme: &Theme) -> AnyElement {
+/// Rows set in one inset card, under an optional heading, as Rex's settings group them.
+pub(super) fn settings_group(
+    heading: Option<&'static str>,
+    rows: Vec<AnyElement>,
+    theme: &Theme,
+) -> AnyElement {
     div()
-        .pt(px(16.))
-        .pb(px(4.))
-        .text_size(px(12.))
-        .text_color(theme.text_muted)
-        .child(text)
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .pt(px(14.))
+        .children(heading.map(|text| {
+            div()
+                .px(px(4.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text)
+        }))
+        .child(
+            div()
+                .rounded(theme.radius())
+                .bg(theme.surface_high)
+                .border_1()
+                .border_color(theme.overlay(0.06))
+                .overflow_hidden()
+                // Each row draws the divider below it; the card's edge replaces the last.
+                .child(div().flex().flex_col().mb(px(-1.)).children(rows)),
+        )
         .into_any_element()
+}
+
+/// One option of a segmented control: the chosen one is raised, not filled with the accent.
+fn segment(id: impl Into<SharedString>, label: &str, chosen: bool, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(24.))
+        .px(px(10.))
+        .rounded(theme.radius_small())
+        .text_size(px(12.5))
+        .cursor_pointer()
+        .when(chosen, |d| d.bg(theme.overlay(0.14)).text_color(theme.text))
+        .when(!chosen, |d| {
+            d.text_color(theme.text_muted)
+                .hover(|d| d.bg(theme.overlay(0.06)).text_color(theme.text))
+        })
+        .child(label.to_owned())
 }
 
 pub(super) fn button(
@@ -245,8 +287,8 @@ impl Workspace {
         }
         let origin = cx.new(|cx| TextInput::new("https://*.example.com", cx));
         let rex_source = cx.new(|cx| TextInput::new("~/src/rex", cx));
-        let shortcut_filter = cx.new(|cx| TextInput::new("Filter actions and keys", cx));
-        let search = cx.new(|cx| TextInput::new("Search settings", cx));
+        let shortcut_filter = cx.new(|cx| TextInput::new("Filter actions and keys", cx).search());
+        let search = cx.new(|cx| TextInput::new("Search settings", cx).search());
         let setting_value = cx.new(|cx| TextInput::new("Value", cx));
         if let Some(location) = &self.settings.rex_location {
             let text = location.display().to_string();
@@ -692,12 +734,21 @@ impl Workspace {
     ) -> AnyElement {
         let buttons = options.iter().enumerate().map(|(index, (value, label))| {
             let value = *value;
-            button(format!("{id}-{index}"), label, value == current, theme).on_click(
+            segment(format!("{id}-{index}"), label, value == current, theme).on_click(
                 cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
             )
         });
         row(id, title, detail, theme)
-            .child(div().flex().flex_none().gap(px(4.)).children(buttons))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(2.))
+                    .p(px(2.))
+                    .rounded(theme.radius())
+                    .bg(theme.overlay(0.06))
+                    .children(buttons),
+            )
             .children(self.reset_setting_control(id, theme, cx))
             .into_any_element()
     }
@@ -1122,6 +1173,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let t = &self.settings.terminal;
+        let mut groups = Vec::new();
+        let mut heading = None;
         let mut rows = vec![
             self.indexed_field_row(
                 "font",
@@ -1331,7 +1384,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Scrolling", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Scrolling");
         rows.push(self.toggle_row(
             "smooth-scrolling",
             "Smooth scrolling",
@@ -1341,7 +1395,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Resizing", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Resizing");
         rows.push(self.toggle_row(
             "smooth-resizing",
             "Smooth terminal resizing",
@@ -1351,7 +1406,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Keyboard", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Keyboard");
         rows.push(self.toggle_row(
             "key-hints",
             "Show key sequence hints",
@@ -1361,7 +1417,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Integrated path browser", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Integrated path browser");
         rows.push(self.toggle_row(
             "recent-paths",
             "Show recently used paths",
@@ -1371,7 +1428,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Links", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Links");
         rows.push(self.choice_row(
             "app-links",
             "Links that open apps",
@@ -1424,7 +1482,8 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        rows.push(section_label("Titles", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Titles");
         rows.push(self.toggle_row(
             "prefer-generated-titles",
             "Prefer generated titles",
@@ -1434,7 +1493,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Shell", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Shell");
         rows.push(self.indexed_field_row(
             "startup-command",
             "Startup command",
@@ -1443,7 +1503,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Advanced font", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Advanced font");
         rows.push(self.stepper_row(
             "character-spacing",
             "Character spacing",
@@ -1486,7 +1547,8 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows.push(section_label("Colors", theme));
+        groups.push((heading, std::mem::take(&mut rows)));
+        heading = Some("Colors");
         rows.push(self.toggle_row(
             "improve-contrast",
             "Improve text contrast",
@@ -1505,7 +1567,11 @@ impl Workspace {
             theme,
             cx,
         ));
-        rows
+        groups.push((heading, rows));
+        groups
+            .into_iter()
+            .map(|(heading, rows)| settings_group(heading, rows, theme))
+            .collect()
     }
 
     /// The theme's selection color, the accent, (for text) the program's own colors, or one
@@ -2062,24 +2128,30 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let card = |rows| vec![settings_group(None, rows, theme)];
         let rows = if !page.search.read(cx).text().trim().is_empty() || page.setting_group.is_some()
         {
-            self.settings_search_rows(page, theme, cx)
+            card(self.settings_search_rows(page, theme, cx))
         } else if page.setting_target.is_some() {
-            self.setting_editor_rows(page, theme, cx)
+            card(self.setting_editor_rows(page, theme, cx))
         } else {
             match page.section {
-                Section::Interface => self.interface_section(theme, cx),
+                Section::Interface => card(self.interface_section(theme, cx)),
                 Section::Terminal => self.terminal_section(page, theme, cx),
-                Section::Notifications => self.notifications_section(theme, cx),
-                Section::Hosts => self.hosts_section(page, theme, cx),
-                Section::Server => self.server_section(theme, cx),
-                Section::Integrations => self.integrations_section(theme, cx),
-                Section::Developer => self.developer_section(page, theme, cx),
+                Section::Notifications => card(self.notifications_section(theme, cx)),
+                Section::Hosts => card(self.hosts_section(page, theme, cx)),
+                Section::Server => card(self.server_section(theme, cx)),
+                Section::Integrations => card(self.integrations_section(theme, cx)),
+                Section::Developer => card(self.developer_section(page, theme, cx)),
                 Section::Shortcuts => {
                     let filter = page.shortcut_filter.read(cx).text().to_owned();
-                    let mut rows = vec![page.shortcut_filter.clone().into_any_element()];
-                    rows.extend(self.shortcuts_section(&filter, theme, cx));
+                    let mut rows = vec![
+                        div()
+                            .pt(px(10.))
+                            .child(page.shortcut_filter.clone())
+                            .into_any_element(),
+                    ];
+                    rows.extend(card(self.shortcuts_section(&filter, theme, cx)));
                     rows
                 }
             }
@@ -2088,16 +2160,28 @@ impl Workspace {
             .iter()
             .map(|section| {
                 let section = *section;
-                list_row(
-                    SharedString::from(format!("settings-{}", section.title())),
-                    section == page.section,
-                    theme,
-                )
-                .child(icon(section.icon()).size(px(16.)))
-                .child(div().text_size(px(13.)).child(section.title()))
-                .on_click(cx.listener(move |ws, _, window, cx| {
-                    ws.show_settings_section(section, window, cx)
-                }))
+                let selected = section == page.section;
+                div()
+                    .id(SharedString::from(format!("settings-{}", section.title())))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .h(px(30.))
+                    .rounded(theme.radius())
+                    .cursor_pointer()
+                    .text_color(theme.text)
+                    .when(selected, |d| d.bg(theme.overlay(0.09)))
+                    .when(!selected, |d| d.hover(|d| d.bg(theme.overlay(0.05))))
+                    .child(icon(section.icon()).size(px(16.)).text_color(if selected {
+                        theme.primary
+                    } else {
+                        theme.text_muted
+                    }))
+                    .child(div().text_size(px(13.)).child(section.title()))
+                    .on_click(cx.listener(move |ws, _, window, cx| {
+                        ws.show_settings_section(section, window, cx)
+                    }))
             })
             .collect();
         div()
@@ -2121,7 +2205,7 @@ impl Workspace {
                             .gap(px(10.))
                             .px(px(6.))
                             .pb(px(10.))
-                            .child(icon("settings").size(px(20.)).text_color(theme.primary))
+                            .child(icon("settings").size(px(18.)).text_color(theme.text_muted))
                             .child(
                                 div()
                                     .text_size(px(15.))
