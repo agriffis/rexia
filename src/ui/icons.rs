@@ -11,6 +11,7 @@ macro_rules! icons {
 }
 
 icons![
+    "activity",
     "alert-triangle",
     "arrow-back-up",
     "arrows-maximize",
@@ -18,6 +19,7 @@ icons![
     "bell",
     "bell-off",
     "brand-git",
+    "check",
     "chevron-down",
     "chevron-right",
     "chevron-up",
@@ -53,6 +55,7 @@ icons![
     "power",
     "refresh",
     "search",
+    "stack-2",
     "server",
     "settings",
     "terminal-2",

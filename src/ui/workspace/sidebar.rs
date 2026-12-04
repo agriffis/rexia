@@ -1,15 +1,11 @@
 use super::Workspace;
 use crate::{
     rex::host::{Connection, HostCommand},
-    ui::{
-        components::{dot, small_icon_button},
-        icons::icon,
-        theme::Theme,
-    },
+    ui::{components::small_icon_button, icons::icon, theme::Theme},
 };
 use gpui::{
     AnyElement, Bounds, Context, Div, ElementId, Pixels, Role, SharedString, Stateful, Toggled,
-    div, linear_color_stop, linear_gradient, prelude::*, px,
+    anchored, deferred, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 const FADE_HEIGHT: gpui::Pixels = px(14.);
@@ -206,87 +202,132 @@ impl Workspace {
                         .child("DEV"),
                 )
             })
-            .child(trigger);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(heading)
-            .when(self.host_filter_open, |d| {
-                d.child(self.render_host_filter(theme, cx))
-            })
+            .child(
+                div()
+                    .relative()
+                    .child(trigger)
+                    .when(self.host_filter_open, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_full()
+                                .right_0()
+                                .child(self.render_host_filter(theme, cx)),
+                        )
+                    }),
+            );
+        div().flex().flex_col().gap(px(6.)).child(heading)
     }
 
-    fn render_host_filter(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    /// The host filter, as a menu under its button: All Hosts and Online Hosts, then each
+    /// host with a checkbox. Clicking a host's name shows only that host.
+    fn render_host_filter(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let sidebar = &self.settings.sidebar;
-        let online = filter_button("online-hosts", theme)
-            .role(Role::CheckBox)
+        let all_shown = !sidebar.online_only
+            && self
+                .hosts
+                .iter()
+                .all(|host| sidebar.host_selected(&host.config.id));
+        let check = |shown: bool| {
+            icon("check")
+                .flex_none()
+                .size(px(14.))
+                .text_color(theme.text)
+                .when(!shown, |d| d.invisible())
+        };
+        let all = menu_row("all-hosts", theme)
+            .role(Role::MenuItemRadio)
+            .aria_label("All Hosts")
+            .aria_toggled(toggled(all_shown))
+            .child(row_icon("stack-2", theme))
+            .child(div().flex_1().child("All Hosts"))
+            .child(check(all_shown))
+            .child(self.track_bounds("host-filter:all".into(), cx))
+            .on_click(cx.listener(|ws, _, _, cx| {
+                let sidebar = &mut ws.settings.sidebar;
+                sidebar.selected_hosts = None;
+                sidebar.online_only = false;
+                ws.sidebar_settings_changed(cx);
+            }));
+        let online = menu_row("online-hosts", theme)
+            .role(Role::MenuItemCheckBox)
             .aria_label("Online Hosts")
             .aria_toggled(toggled(sidebar.online_only))
-            .gap(px(8.))
-            .child(checkbox(sidebar.online_only, theme))
-            .child("Online Hosts")
+            .child(row_icon("activity", theme))
+            .child(div().flex_1().child("Online Hosts"))
+            .child(check(sidebar.online_only))
             .child(self.track_bounds("host-filter:online".into(), cx))
             .on_click(cx.listener(|ws, _, _, cx| {
                 ws.settings.sidebar.online_only = !ws.settings.sidebar.online_only;
                 ws.sidebar_settings_changed(cx);
             }));
-        let all = filter_button("all-hosts", theme)
-            .role(Role::Button)
-            .aria_label("Select all hosts")
-            .child("Select All Hosts")
-            .child(self.track_bounds("host-filter:all".into(), cx))
-            .on_click(cx.listener(|ws, _, _, cx| {
-                ws.settings.sidebar.selected_hosts = None;
-                ws.sidebar_settings_changed(cx);
-            }));
-        let mut choices = div()
+        let mut menu = div()
+            .id("host-filter-menu")
+            .occlude()
+            .w(px(240.))
             .flex()
             .flex_col()
-            .p(px(4.))
+            .py(px(5.))
+            .bg(theme.surface_high)
             .rounded(theme.radius())
-            .bg(theme.surface)
+            .border(theme.border_width)
+            .border_color(if theme.popup_borders {
+                theme.border
+            } else {
+                theme.overlay(0.1)
+            })
+            .when(theme.popup_shadows, |d| d.shadow_lg())
+            .text_size(px(13.))
+            .text_color(theme.text)
+            .on_mouse_down_out(cx.listener(|ws, event: &gpui::MouseDownEvent, _, cx| {
+                // The button toggles the menu itself.
+                if ws
+                    .element_bounds("host-filter")
+                    .is_some_and(|button| button.contains(&event.position))
+                {
+                    return;
+                }
+                ws.host_filter_open = false;
+                cx.notify();
+            }))
+            .child(all)
             .child(online)
-            .child(all);
+            .child(
+                div()
+                    .mx(px(14.))
+                    .my(px(5.))
+                    .h(px(1.))
+                    .bg(theme.overlay(0.1)),
+            );
         for host in &self.hosts {
             let id = &host.config.id;
             let label = &host.config.label;
             let selected = sidebar.host_selected(id);
             let connected = host.handle.snapshot().connection == Connection::Connected;
-            let checked = filter_button(SharedString::from(format!("check-host-{id}")), theme)
-                .role(Role::CheckBox)
-                .aria_label(label.clone())
-                .aria_toggled(toggled(selected))
-                .justify_center()
-                .w(px(26.))
-                .px_0()
-                .child(self.track_bounds(format!("host-filter:check:{id}"), cx))
-                .child(checkbox(selected, theme))
-                .on_click(cx.listener({
-                    let id = id.clone();
-                    move |ws, _, _, cx| ws.toggle_sidebar_host(&id, cx)
-                }));
-            let solo = filter_button(SharedString::from(format!("solo-host-{id}")), theme)
+            let solo = div()
+                .id(SharedString::from(format!("solo-host-{id}")))
+                .relative()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .items_center()
+                .gap(px(8.))
                 .role(Role::Button)
                 .aria_label(format!("Show only {label}"))
                 .aria_description(if connected { "Online" } else { "Offline" })
-                .flex_1()
-                .min_w_0()
-                .gap(px(8.))
                 .child(self.track_bounds(format!("host-filter:solo:{id}"), cx))
-                .child(dot(
-                    if connected {
-                        theme.primary
-                    } else {
-                        theme.text_muted
-                    },
-                    6.,
-                ))
+                .child(
+                    self.host_icon(id, false)
+                        .unwrap_or_else(|| row_icon("device-desktop", theme).into_any_element()),
+                )
                 .child(
                     div()
+                        .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
+                        .when(!connected, |d| d.text_color(theme.text_muted))
                         .child(label.clone()),
                 )
                 .on_click(cx.listener({
@@ -296,9 +337,39 @@ impl Workspace {
                         ws.sidebar_settings_changed(cx);
                     }
                 }));
-            choices = choices.child(div().flex().items_center().child(checked).child(solo));
+            let checked = div()
+                .id(SharedString::from(format!("check-host-{id}")))
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(22.))
+                .cursor_pointer()
+                .role(Role::CheckBox)
+                .aria_label(label.clone())
+                .aria_toggled(toggled(selected))
+                .child(self.track_bounds(format!("host-filter:check:{id}"), cx))
+                .child(checkbox(selected, theme))
+                .on_click(cx.listener({
+                    let id = id.clone();
+                    move |ws, _, _, cx| ws.toggle_sidebar_host(&id, cx)
+                }));
+            menu = menu.child(
+                menu_row(SharedString::from(format!("host-row-filter-{id}")), theme)
+                    .pr(px(4.))
+                    .child(solo)
+                    .child(checked),
+            );
         }
-        choices
+        deferred(
+            anchored()
+                .anchor(gpui::Anchor::TopRight)
+                .snap_to_window_with_margin(px(8.))
+                .child(div().pt(px(4.)).child(menu)),
+        )
+        .with_priority(2)
+        .into_any_element()
     }
 
     /// The buttons along the sidebar's foot, as Rex's: a new session and a new host.
@@ -432,14 +503,36 @@ fn checkbox(checked: bool, theme: &Theme) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(14.))
-        .rounded(px(3.))
+        .size(px(15.))
+        .rounded(theme.radius_small().max(px(3.)))
         .border_1()
-        .border_color(theme.text_muted)
+        .border_color(theme.overlay(0.3))
         .when(checked, |d| {
             d.bg(theme.primary)
                 .border_color(theme.primary)
-                .text_color(theme.on_primary)
-                .child("✓")
+                .child(icon("check").size(px(11.)).text_color(theme.on_primary))
         })
+}
+
+/// A row of a sidebar menu, spaced like the context menu's.
+fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .mx(px(5.))
+        .px(px(9.))
+        .h(px(28.))
+        .rounded(theme.radius())
+        .cursor_pointer()
+        .hover(|d| d.bg(theme.overlay(0.08)))
+}
+
+fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {
+    icon(name)
+        .flex_none()
+        .size(px(15.))
+        .text_color(theme.text_muted)
 }
