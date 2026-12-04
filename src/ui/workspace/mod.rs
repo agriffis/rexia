@@ -2753,7 +2753,15 @@ impl Workspace {
 /// The edge a pane card draws: Noctalia's card border, or with comfortable spacing a hairline
 /// so the cards read apart on a background of the same color, as Rex draws them.
 fn pane_edge(theme: &Theme, floating: bool, style: PaneStyle) -> Option<(Pixels, gpui::Hsla)> {
-    if theme.card_borders || floating {
+    // A floating pane is a popup over the others: Noctalia's popup border, or a faint edge
+    // under its shadow as Rex draws it.
+    if floating && !theme.card_borders {
+        Some(if theme.popup_borders {
+            (theme.border_width, theme.border)
+        } else {
+            (px(1.), theme.overlay(0.12))
+        })
+    } else if theme.card_borders || floating {
         Some((theme.border_width, theme.border))
     } else if style == PaneStyle::Comfortable {
         Some((px(1.), theme.overlay(0.08)))
