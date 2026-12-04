@@ -2040,7 +2040,11 @@ impl Workspace {
                 (fade_content && !is_focused) || window_fade.is_some_and(|(_, content)| content);
             let floating = pane.floating.clone();
             if let Some(terminal) = &terminal {
-                let corner = pane_inner_radius(theme, floating.is_some());
+                let corner = pane_inner_radius(
+                    theme,
+                    floating.is_some(),
+                    self.settings.interface.pane_style,
+                );
                 let top = if self.header_shown(&pane.block_id) {
                     px(0.)
                 } else {
@@ -2095,10 +2099,15 @@ impl Workspace {
             });
             let highlighted = is_focused && highlighting;
             // A moving highlight is drawn over the panes instead of on one.
-            let border = if highlighted && animation != HighlightAnimation::Move {
-                tint
-            } else {
-                theme.border
+            let edge = pane_edge(
+                theme,
+                floating.is_some(),
+                self.settings.interface.pane_style,
+            );
+            let border = match edge {
+                Some(_) if highlighted && animation != HighlightAnimation::Move => tint,
+                Some((_, color)) => color,
+                None => theme.border,
             };
             let card = div()
                 .size_full()
@@ -2106,9 +2115,7 @@ impl Workspace {
                 .flex_col()
                 .overflow_hidden()
                 .rounded(theme.radius())
-                .when(theme.card_borders || floating.is_some(), |d| {
-                    d.border(theme.border_width).border_color(border)
-                })
+                .when_some(edge, |d, (width, _)| d.border(width).border_color(border))
                 .when(floating.is_some() && theme.popup_shadows, |d| d.shadow_lg())
                 .group(SharedString::from(format!("pane-{}", pane.block_id)))
                 .children(header.map(|header| div().flex_none().child(header)))
@@ -2125,7 +2132,7 @@ impl Workspace {
                             None => self.render_onboarding(&session, &pane.block_id, theme, cx),
                         }),
                 );
-            let bordered = theme.card_borders || floating.is_some();
+            let bordered = edge.is_some();
             // A fading highlight comes up on the newly focused pane.
             let card = if highlighted && bordered && animation == HighlightAnimation::Fade {
                 card.with_animation(
@@ -2552,7 +2559,11 @@ impl Workspace {
             surface
         };
         let background = div()
-            .rounded_t(pane_inner_radius(theme, floating.is_some()))
+            .rounded_t(pane_inner_radius(
+                theme,
+                floating.is_some(),
+                self.settings.interface.pane_style,
+            ))
             .bg(surface.opacity(surface_opacity))
             .when(hover_only, |d| {
                 d.bg(theme.background.opacity(opacity))
@@ -2739,11 +2750,22 @@ impl Workspace {
     }
 }
 
-/// The radius inside a pane card's border. The card clips its children to a rectangle,
+/// The edge a pane card draws: Noctalia's card border, or with comfortable spacing a hairline
+/// so the cards read apart on a background of the same color, as Rex draws them.
+fn pane_edge(theme: &Theme, floating: bool, style: PaneStyle) -> Option<(Pixels, gpui::Hsla)> {
+    if theme.card_borders || floating {
+        Some((theme.border_width, theme.border))
+    } else if style == PaneStyle::Comfortable {
+        Some((px(1.), theme.overlay(0.08)))
+    } else {
+        None
+    }
+}
+
+/// The radius inside a pane card's edge. The card clips its children to a rectangle,
 /// so anything that fills the card to its edge rounds its own corners by this much.
-fn pane_inner_radius(theme: &Theme, floating: bool) -> Pixels {
-    let bordered = theme.card_borders || floating;
-    let inset = if bordered { theme.border_width } else { px(0.) };
+fn pane_inner_radius(theme: &Theme, floating: bool, style: PaneStyle) -> Pixels {
+    let inset = pane_edge(theme, floating, style).map_or(px(0.), |(width, _)| width);
     (theme.radius() - inset).max(px(0.))
 }
 
