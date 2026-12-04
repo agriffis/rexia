@@ -1211,10 +1211,13 @@ impl Workspace {
                 let muted = self.tab_muted(self.active, window.id());
                 // Filling tabs show a background only when there's more than one.
                 let lone = fill && count < 2;
-                let (fg, bg) = if active && !lone {
-                    (theme.on_primary, theme.primary)
-                } else {
+                let raised = active && !lone;
+                let (fg, bg) = if raised {
+                    (theme.text, theme.background.blend(theme.overlay(0.09)))
+                } else if active {
                     (theme.text, theme.background)
+                } else {
+                    (theme.text.opacity(0.75), theme.background)
                 };
                 let select_id = id.clone();
                 let close_id = id.clone();
@@ -1225,18 +1228,21 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .h(px(32.))
+                    .h(px(30.))
                     .min_w(px(120.))
                     .when(fill, |d| d.flex_1())
                     .when(!fill, |d| d.max_w(px(240.)))
                     .px(px(10.))
-                    .rounded(theme.radius_small())
+                    .rounded(theme.radius())
                     .bg(bg)
                     .text_color(fg)
-                    .when(!active && !lone && theme.button_borders, |d| {
-                        d.border(theme.border_width).border_color(theme.border)
+                    .border_1()
+                    .border_color(if raised {
+                        theme.overlay(0.06)
+                    } else {
+                        theme.text.opacity(0.)
                     })
-                    .when(!active, |d| d.hover(|d| d.bg(theme.overlay(0.06))))
+                    .when(!active, |d| d.hover(|d| d.bg(theme.overlay(0.05))))
                     .cursor_pointer()
                     .hoverable_tooltip(self.hover_card(hover_card::CardTarget::Tab(id.clone()), cx))
                     .tooltip_show_delay(hover_card::SHOW_DELAY)
@@ -1292,9 +1298,9 @@ impl Workspace {
                             .child(label),
                     )
                     .when(muted, |d| d.child(muted_mark(fg, theme)))
-                    .children(self.tab_hint_chip(index + 1, active, theme))
+                    .children(self.tab_hint_chip(index + 1, false, theme))
                     .children(
-                        activity.map(|(state, badge)| activity_mark(state, badge, active, theme)),
+                        activity.map(|(state, badge)| activity_mark(state, badge, false, theme)),
                     )
                     .child(
                         div().invisible().group_hover("tab", |d| d.visible()).child(
