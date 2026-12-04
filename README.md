@@ -19,7 +19,9 @@ curl -fsSL https://rexia.app/install.sh | sh
 
 The script installs the latest release with the system package manager on
 Debian, Ubuntu, Fedora, openSUSE, and Arch Linux, and as an AppImage in
-`~/.local/bin` elsewhere. Run it again to update. Set `REXIA_FORMAT` to `deb`,
+`~/.local/bin` elsewhere. Without Rex, it offers to install it. It then starts
+this computer's Rex server, at boot where systemd runs, and creates a first
+session if there's none. Run it again to update. Set `REXIA_FORMAT` to `deb`,
 `rpm`, `pacman`, or `appimage` to choose a format. The packages and AppImage are
 also attached to each [release](https://github.com/hackrdotsh/rexia/releases),
 for x86_64 and aarch64. On NixOS or with Nix, run `nix run github:hackrdotsh/rexia`.
