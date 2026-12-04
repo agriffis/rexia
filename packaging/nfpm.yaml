@@ -1,0 +1,96 @@
+# Debian, RPM and Arch Linux packages. packaging/build.sh runs nfpm from the
+# tree it stages, so sources are relative to that tree. Libraries rexia loads
+# at run time (Wayland, EGL, Vulkan) are listed alongside the ones it links.
+name: rexia
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+maintainer: hackr <hackr@hackr.sh>
+description: Native Linux client for Rex
+section: x11
+vendor: rexia
+homepage: https://rexia.app
+
+contents:
+  - src: usr/bin/rexia
+    dst: /usr/bin/rexia
+    file_info:
+      mode: 0755
+  - src: usr/libexec/rexia-bind-port
+    dst: /usr/libexec/rexia-bind-port
+    file_info:
+      mode: 0755
+  - src: usr/share/polkit-1/actions/dev.hackr.rexia.bind-port.policy
+    dst: /usr/share/polkit-1/actions/dev.hackr.rexia.bind-port.policy
+  - src: usr/share/applications/dev.hackr.rexia.desktop
+    dst: /usr/share/applications/dev.hackr.rexia.desktop
+  - src: usr/share/icons/hicolor/scalable/apps/dev.hackr.rexia.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/dev.hackr.rexia.svg
+  - src: usr/share/rexia
+    dst: /usr/share/rexia
+    type: tree
+  - src: usr/share/doc/rexia
+    dst: /usr/share/doc/rexia
+    type: tree
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libegl1
+      - libfontconfig1
+      - libfreetype6
+      - libvulkan1
+      - libwayland-client0
+      - libwayland-egl1
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+    recommends:
+      - openssh-client
+      - pipewire-bin | pulseaudio-utils
+      - pkexec | policykit-1
+  rpm:
+    # Shared-library capabilities resolve on Fedora and openSUSE alike.
+    depends:
+      - libEGL.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libvulkan.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libxcb.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+    recommends:
+      - openssh-clients
+      - pipewire-utils
+      - polkit
+  archlinux:
+    depends:
+      - fontconfig
+      - freetype2
+      - gcc-libs
+      - glibc
+      - libglvnd
+      - libxcb
+      - libxkbcommon
+      - libxkbcommon-x11
+      - vulkan-icd-loader
+      - wayland
+    recommends:
+      - "openssh: SSH hosts"
+      - "pipewire: notification sounds"
+      - "polkit: binding privileged local ports"
+
+rpm:
+  compression: zstd
+  packager: hackr <hackr@hackr.sh>
+
+deb:
+  compression: xz
+
+archlinux:
+  packager: hackr <hackr@hackr.sh>
