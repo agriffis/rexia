@@ -1663,9 +1663,10 @@ impl Workspace {
                 .gap(px(12.))
                 .child(self.render_dialog(dialog, theme, cx))
                 .into_any_element(),
+            // Settings fills most of the window, like Rex's own Settings window.
             Overlay::Settings(page) => panel
-                .w(px(820.))
-                .h(px(600.))
+                .w(px(960.).min(window.viewport_size().width - px(48.)))
+                .h((window.viewport_size().height - px(72.)).max(px(320.)))
                 .child(self.render_settings(page, theme, cx))
                 .into_any_element(),
             Overlay::ScriptPrompt(prompt) => panel
@@ -1684,7 +1685,11 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .items_center()
-                .pt(px(72.))
+                .pt(if matches!(overlay, Overlay::Settings(_)) {
+                    px(36.)
+                } else {
+                    px(72.)
+                })
                 // Lists float over the work like a menu; Settings and dialogs set it aside.
                 .bg(gpui::hsla(
                     0.,

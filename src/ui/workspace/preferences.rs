@@ -17,7 +17,7 @@ use crate::{
         fonts,
         icons::icon,
         input::{InputEvent, TextInput},
-        theme::Theme,
+        theme::{Theme, color},
     },
 };
 use gpui::{
@@ -48,6 +48,33 @@ impl Section {
         Section::Integrations,
         Section::Developer,
     ];
+
+    /// The sidebar's groups below the server, in Rex's order.
+    const GROUPS: &[&[Section]] = &[
+        &[Section::Hosts],
+        &[Section::Interface],
+        &[
+            Section::Terminal,
+            Section::Shortcuts,
+            Section::Integrations,
+            Section::Notifications,
+        ],
+        &[Section::Developer],
+    ];
+
+    /// The terminal color each section's tile takes, so the sidebar reads by color as Rex's.
+    fn tint(self) -> usize {
+        match self {
+            Section::Server => 5,
+            Section::Hosts => 4,
+            Section::Interface => 6,
+            Section::Terminal => 2,
+            Section::Shortcuts => 8,
+            Section::Integrations => 13,
+            Section::Notifications => 1,
+            Section::Developer => 8,
+        }
+    }
 
     pub(super) fn title(self) -> &'static str {
         match self {
@@ -112,6 +139,22 @@ fn state_mut(settings: &mut Settings, state: ProgramState) -> &mut StateActivity
         ProgramState::Done => &mut n.done,
         _ => &mut n.working,
     }
+}
+
+/// A section's icon on a tile of its color.
+fn section_tile(section: Section, theme: &Theme) -> Div {
+    let background = theme.terminal.ansi[section.tint()];
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(20.))
+        .rounded(theme.radius_small())
+        .bg(color(background))
+        .child(icon(section.icon()).size(px(13.)).text_color(color(
+            crate::ui::program_icons::tile::foreground(background),
+        )))
 }
 
 /// An on/off switch drawn with Noctalia's corners and borders.
@@ -2156,65 +2199,73 @@ impl Workspace {
                 }
             }
         };
-        let nav: Vec<_> = Section::ALL
-            .iter()
-            .map(|section| {
-                let section = *section;
-                let selected = section == page.section;
-                div()
-                    .id(SharedString::from(format!("settings-{}", section.title())))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .h(px(30.))
-                    .rounded(theme.radius())
-                    .cursor_pointer()
-                    .text_color(theme.text)
-                    .when(selected, |d| d.bg(theme.overlay(0.09)))
-                    .when(!selected, |d| d.hover(|d| d.bg(theme.overlay(0.05))))
-                    .child(icon(section.icon()).size(px(16.)).text_color(if selected {
-                        theme.primary
-                    } else {
-                        theme.text_muted
-                    }))
-                    .child(div().text_size(px(13.)).child(section.title()))
-                    .on_click(cx.listener(move |ws, _, window, cx| {
-                        ws.show_settings_section(section, window, cx)
-                    }))
-            })
-            .collect();
+        let searching = !page.search.read(cx).text().is_empty();
+        let nav_row = |section: Section, label: SharedString, detail: Option<SharedString>| {
+            let chosen = section == page.section && !searching;
+            div()
+                .id(SharedString::from(format!("settings-{}", section.title())))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(6.))
+                .h(px(if detail.is_some() { 38. } else { 28. }))
+                .rounded(theme.radius())
+                .cursor_pointer()
+                .text_size(px(13.))
+                .text_color(theme.text)
+                .when(chosen, |d| d.bg(theme.overlay(0.09)))
+                .when(!chosen, |d| d.hover(|d| d.bg(theme.overlay(0.05))))
+                .child(section_tile(section, theme))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(label)
+                        .children(detail.map(|detail| {
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme.text_muted)
+                                .child(detail)
+                        })),
+                )
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    ws.show_settings_section(section, window, cx)
+                }))
+        };
+        let server_state = match &self.host().handle.snapshot().connection {
+            crate::rex::host::Connection::Connected => "Running",
+            crate::rex::host::Connection::Connecting => "Connecting…",
+            crate::rex::host::Connection::Disconnected(_) => "Not running",
+        };
+        let mut nav = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(210.))
+            .h_full()
+            .px(px(10.))
+            .pt(px(12.))
+            .gap(px(2.))
+            .bg(theme.sidebar)
+            .border_r(theme.border_width)
+            .border_color(theme.overlay(0.08))
+            .child(div().pb(px(8.)).child(page.search.clone()))
+            .child(nav_row(
+                Section::Server,
+                "Server".into(),
+                Some(server_state.into()),
+            ));
+        for group in Section::GROUPS {
+            nav = nav.child(div().h(px(10.)));
+            for section in *group {
+                nav = nav.child(nav_row(*section, section.title().into(), None));
+            }
+        }
         div()
             .flex()
             .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .w(px(200.))
-                    .h_full()
-                    .p(px(10.))
-                    .gap(px(2.))
-                    .border_r(theme.border_width)
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .px(px(6.))
-                            .pb(px(10.))
-                            .child(icon("settings").size(px(18.)).text_color(theme.text_muted))
-                            .child(
-                                div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child("Settings"),
-                            ),
-                    )
-                    .children(nav),
-            )
+            .child(nav)
             .child(
                 div()
                     .id("settings-content")
@@ -2223,8 +2274,9 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .px(px(20.))
-                    .py(px(14.))
+                    .px(px(22.))
+                    .pt(px(14.))
+                    .pb(px(22.))
                     .overflow_y_scroll()
                     // Rows keep their height and the page scrolls, rather than squeezing
                     // them into the panel.
@@ -2235,16 +2287,15 @@ impl Workspace {
                             .flex_none()
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .pb(px(6.))
-                                    .child(if page.search.read(cx).text().is_empty() {
-                                        page.section.title()
-                                    } else {
+                                    .text_size(px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .pb(px(2.))
+                                    .child(if searching {
                                         "Search results"
+                                    } else {
+                                        page.section.title()
                                     }),
                             )
-                            .child(page.search.clone())
                             .children(rows),
                     ),
             )
