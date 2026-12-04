@@ -1821,6 +1821,7 @@ async fn stream(
             }
             let mut socket = socket.expect("data socket");
             let terminal = state.as_mut().expect("terminal state");
+            let mut keepalive = endpoint::Keepalive::new();
             failures = 0;
             let mut dirty = true;
             let mut tick = tokio::time::interval(Duration::from_millis(16));
@@ -1834,7 +1835,7 @@ async fn stream(
                     _ = tokio::time::sleep(animation.unwrap_or_default()), if animation.is_some() && visible => {
                         dirty = true;
                     }
-                    bytes = data::next_binary(&mut socket) => {
+                    bytes = data::next_binary(&mut socket, &mut keepalive) => {
                         terminal.feed(&bytes?)?;
                         dirty = true;
                         for event in terminal.take_events() {

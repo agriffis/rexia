@@ -238,8 +238,22 @@ impl Control {
         let reader_pending = pending.clone();
         let pong = outgoing.clone();
         tokio::spawn(async move {
+            let mut keepalive = endpoint::Keepalive::new();
             let reason = loop {
-                match stream.next().await {
+                let message = tokio::select! {
+                    message = stream.next() => message,
+                    _ = tokio::time::sleep_until(keepalive.due()) => {
+                        if !keepalive.ping() {
+                            break endpoint::STOPPED_ANSWERING.to_owned();
+                        }
+                        let _ = pong.send(Message::Ping(Default::default()));
+                        continue;
+                    }
+                };
+                if message.is_some() {
+                    keepalive.heard();
+                }
+                match message {
                     Some(Ok(Message::Text(text))) => {
                         if let Err(error) = dispatch(&text, &reader_pending, &events) {
                             break format!("{error:#}");

@@ -1,6 +1,6 @@
 //! The terminal data channel (`rex.data.terminal.v1`): ticket handshake and resume, the
 //! Ghostty snapshot that opens a stream, and Rex's in-band APC metadata.
-use super::endpoint::Socket;
+use super::endpoint::{Keepalive, STOPPED_ANSWERING, Socket};
 use anyhow::{Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
@@ -81,9 +81,13 @@ pub async fn resume(socket: &mut Socket, token: &[u8; 16], offset: u64) -> Resul
 
 async fn exchange(socket: &mut Socket, hello: Vec<u8>) -> Result<Welcome> {
     socket.send(Message::Binary(hello.into())).await?;
-    let reply = tokio::time::timeout(std::time::Duration::from_secs(8), next_binary(socket))
-        .await
-        .map_err(|_| anyhow!("Rex did not answer the terminal handshake"))??;
+    let mut keepalive = Keepalive::new();
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        next_binary(socket, &mut keepalive),
+    )
+    .await
+    .map_err(|_| anyhow!("Rex did not answer the terminal handshake"))??;
     parse_welcome(&reply)
 }
 
@@ -103,9 +107,29 @@ pub fn parse_welcome(reply: &[u8]) -> Result<Welcome> {
     })
 }
 
-pub async fn next_binary(socket: &mut Socket) -> Result<Vec<u8>> {
+/// The next binary frame. While none comes, `keepalive` pings, and gives up on a
+/// connection that stops answering. It lives outside this call, which may be cancelled
+/// and started again any number of times while waiting.
+pub async fn next_binary(socket: &mut Socket, keepalive: &mut Keepalive) -> Result<Vec<u8>> {
     loop {
-        match socket.next().await {
+        let message = tokio::select! {
+            message = socket.next() => message,
+            _ = tokio::time::sleep_until(keepalive.due()) => {
+                if !keepalive.ping() {
+                    return Err(Closed {
+                        code: None,
+                        reason: STOPPED_ANSWERING.into(),
+                    }
+                    .into());
+                }
+                socket.send(Message::Ping(Default::default())).await?;
+                continue;
+            }
+        };
+        if message.is_some() {
+            keepalive.heard();
+        }
+        match message {
             Some(Ok(Message::Binary(bytes))) => return Ok(bytes.to_vec()),
             Some(Ok(Message::Close(frame))) => {
                 return Err(Closed {

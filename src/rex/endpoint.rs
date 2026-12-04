@@ -8,6 +8,55 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 pub type Socket = WebSocketStream<tokio_tungstenite::MaybeTlsStream<Box<dyn Io>>>;
 
+/// Notices a connection that has gone quiet for good, as after sleep or a network drop,
+/// when packets vanish without a reset and a read would wait forever. A quiet connection
+/// is pinged every `INTERVAL`; as in Rex, three pings without a word back mean it's gone.
+#[derive(Clone, Copy, Debug)]
+pub struct Keepalive {
+    heard: tokio::time::Instant,
+    pings: u32,
+}
+
+impl Keepalive {
+    pub const INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+    pub const MISSED: u32 = 3;
+
+    pub fn new() -> Self {
+        Self {
+            heard: tokio::time::Instant::now(),
+            pings: 0,
+        }
+    }
+
+    /// Anything arrived.
+    pub fn heard(&mut self) {
+        *self = Self::new();
+    }
+
+    /// When to ping next, or to give up.
+    pub fn due(&self) -> tokio::time::Instant {
+        self.heard + Self::INTERVAL * (self.pings + 1)
+    }
+
+    /// Called at `due`: whether to send a ping, or `false` once the connection is gone.
+    pub fn ping(&mut self) -> bool {
+        if self.pings >= Self::MISSED {
+            return false;
+        }
+        self.pings += 1;
+        true
+    }
+}
+
+impl Default for Keepalive {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Why a connection was dropped by its keepalive.
+pub const STOPPED_ANSWERING: &str = "Rex stopped answering";
+
 /// A server address: a Unix socket path, an HTTP(S)/WS(S) URL, or an ssh:// host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Endpoint {
@@ -473,6 +522,26 @@ async fn open(endpoint: &Endpoint, path: &str, protocol: &str) -> Result<Socket>
 
 #[cfg(test)]
 mod tests {
+    use super::Keepalive;
+
+    #[test]
+    fn keepalive_gives_up_after_three_unanswered_pings() {
+        let mut keepalive = Keepalive::new();
+        let start = keepalive.due() - Keepalive::INTERVAL;
+        let mut pings = Vec::new();
+        loop {
+            let at = (keepalive.due() - start).as_secs();
+            if !keepalive.ping() {
+                assert_eq!(at, 40, "gone 40 s after the last word");
+                break;
+            }
+            pings.push(at);
+        }
+        assert_eq!(pings, [10, 20, 30]);
+        // Anything heard starts the count again.
+        keepalive.heard();
+        assert!(keepalive.ping());
+    }
 
     #[test]
     fn refusals_are_told_apart_from_other_failures() {
