@@ -72,6 +72,11 @@ podman run --rm -v "$PWD":/src:Z -w /src ubuntu:22.04 \
   sh -c 'packaging/build-deps.sh && . "$HOME/.cargo/env" && packaging/build.sh'
 ```
 
+Notable changes go under Unreleased in [CHANGELOG.md](CHANGELOG.md), which
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and appears at
+[rexia.app/changelog](https://rexia.app/changelog). Before a release, move them
+into a section for the new version.
+
 Pushing a `v*` tag that matches the `Cargo.toml` version runs
 `.github/workflows/release.yml`. It builds on Ubuntu 22.04 for x86_64 and
 aarch64, so the packages run on any distribution with glibc 2.35 or newer, tests
