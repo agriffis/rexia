@@ -2040,11 +2040,11 @@ impl Workspace {
             }
         }
         let highlighting = self.settings.interface.highlight_active_pane && panes.len() > 1;
-        let focused_rect = panes
+        let focused_slot = panes
             .iter()
             .find(|p| focused.as_deref() == Some(p.block_id.as_str()))
-            .map(|p| p.rect);
-        self.track_highlight(focused.clone().filter(|_| highlighting), focused_rect);
+            .map(|p| (p.rect, p.floating.is_some()));
+        self.track_highlight(focused.clone().filter(|_| highlighting), focused_slot);
         let animation = self.settings.interface.highlight_animation;
         let tint = self.highlight_color(theme);
         let moves = self.highlight.moves;
@@ -2101,6 +2101,7 @@ impl Workspace {
                 continue;
             }
             let rect = pane.rect;
+            let inset = pane_inset(rect, pane.floating.is_some(), gap);
             let dragging = matches!(&self.drag, Some(Drag::Layer { layer_id, .. }) if layer == Some(layer_id))
                 || (layer.is_some()
                     && matches!(&self.drag, Some(Drag::Divider { sent: None, .. })));
@@ -2149,7 +2150,8 @@ impl Workspace {
                 .flatten();
             let header = self.header_shown(&pane.block_id).then(|| {
                 let inner_width = f32::from(self.area.size.width) * rect.w as f32
-                    - gap
+                    - inset.left
+                    - inset.right
                     - 2. * f32::from(theme.border_width);
                 let overflow = floating.is_some()
                     && self.area.size.height > px(0.)
@@ -2289,7 +2291,10 @@ impl Workspace {
                 .w(relative(rect.w as f32))
                 .h(relative(rect.h as f32))
                 // The gaps show the sidebar's surface underneath, as in Rex.
-                .p(px(gap / 2.))
+                .pt(px(inset.top))
+                .pr(px(inset.right))
+                .pb(px(inset.bottom))
+                .pl(px(inset.left))
                 .child(card);
             let duration = style.duration().unwrap_or_default();
             let curve = motion::easing(style);
@@ -2852,6 +2857,20 @@ fn pane_edge(theme: &Theme, floating: bool, style: PaneStyle) -> Option<(Pixels,
 
 /// The radius inside a pane card's edge. The card clips its children to a rectangle,
 /// so anything that fills the card to its edge rounds its own corners by this much.
+/// The space around a pane in its slot. Neighbors each give half the gap; along the area's
+/// edges a tiled pane gives the whole gap, so every gap is the same width. Floating panes
+/// give half all round, which their minimum width allows for.
+fn pane_inset(rect: Rect, floating: bool, gap: f32) -> gpui::Edges<f32> {
+    const EDGE: f64 = 1e-6;
+    let side = |at_edge: bool| if at_edge && !floating { gap } else { gap / 2. };
+    gpui::Edges {
+        top: side(rect.y <= EDGE),
+        right: side(rect.x + rect.w >= 1. - EDGE),
+        bottom: side(rect.y + rect.h >= 1. - EDGE),
+        left: side(rect.x <= EDGE),
+    }
+}
+
 fn pane_inner_radius(theme: &Theme, floating: bool, style: PaneStyle) -> Pixels {
     let inset = pane_edge(theme, floating, style).map_or(px(0.), |(width, _)| width);
     (theme.radius() - inset).max(px(0.))
@@ -3634,5 +3653,34 @@ mod status_motion_tests {
         assert_eq!(attention_hop(0.), 0.);
         assert!((attention_hop(0.06) - 3.).abs() < 1e-4);
         assert_eq!(attention_hop(0.5), 0.);
+    }
+}
+
+#[cfg(test)]
+mod pane_inset_tests {
+    use super::{Rect, pane_inset};
+
+    #[test]
+    fn tiled_gaps_are_as_wide_at_the_edges_as_between_panes() {
+        let left = Rect {
+            x: 0.,
+            y: 0.,
+            w: 0.5,
+            h: 1.,
+        };
+        let right = Rect { x: 0.5, ..left };
+        let (tiled_left, tiled_right) = (pane_inset(left, false, 8.), pane_inset(right, false, 8.));
+        assert_eq!(tiled_left.right + tiled_right.left, 8.);
+        assert_eq!(
+            [
+                tiled_left.left,
+                tiled_left.top,
+                tiled_left.bottom,
+                tiled_right.right
+            ],
+            [8.; 4]
+        );
+        let floating = pane_inset(left, true, 8.);
+        assert_eq!([floating.left, floating.right], [4.; 2]);
     }
 }

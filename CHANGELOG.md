@@ -24,6 +24,11 @@ and rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The sidebar's surface continues under the panes, with no border between the
   sidebar and the panes.
 
+### Fixed
+
+- The gaps along the edges of the pane area are as wide as the gaps between
+  panes.
+
 ### Security
 
 - Releases sign their `SHA256SUMS` with minisign. Updates install only what the

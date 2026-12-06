@@ -21,6 +21,9 @@ pub struct Track {
     pub block: Option<String>,
     pub rect: Option<Rect>,
     pub from: Option<Rect>,
+    /// Whether the pane at `rect`, and the one at `from`, float.
+    pub floating: bool,
+    pub from_floating: bool,
     /// Bumped on each focus change, so each change animates afresh.
     pub moves: u64,
 }
@@ -51,13 +54,15 @@ impl Workspace {
     }
 
     /// Note the focused pane, remembering where the highlight was so it can move.
-    pub(super) fn track_highlight(&mut self, block: Option<String>, rect: Option<Rect>) {
+    pub(super) fn track_highlight(&mut self, block: Option<String>, slot: Option<(Rect, bool)>) {
         if self.highlight.block != block {
             self.highlight.from = self.highlight.rect;
+            self.highlight.from_floating = self.highlight.floating;
             self.highlight.block = block;
             self.highlight.moves += 1;
         }
-        self.highlight.rect = rect;
+        self.highlight.rect = slot.map(|(rect, _)| rect);
+        self.highlight.floating = slot.is_some_and(|(_, floating)| floating);
     }
 
     /// Where a moving highlight goes from and to, while it uses Move.
@@ -87,14 +92,21 @@ impl Workspace {
         let tint = self.highlight_color(theme);
         let radius = theme.radius();
         let width = theme.border_width.max(px(1.));
-        let place = move |rect: Rect| {
+        let from_inset = super::pane_inset(from, self.highlight.from_floating, gap);
+        let to_inset = super::pane_inset(to, self.highlight.floating, gap);
+        let place = move |t: f32| {
+            let rect = lerp(from, to, t);
+            let inset = |from: f32, to: f32| px(from + (to - from) * t);
             div()
                 .absolute()
                 .left(relative(rect.x as f32))
                 .top(relative(rect.y as f32))
                 .w(relative(rect.w as f32))
                 .h(relative(rect.h as f32))
-                .p(px(gap / 2.))
+                .pt(inset(from_inset.top, to_inset.top))
+                .pr(inset(from_inset.right, to_inset.right))
+                .pb(inset(from_inset.bottom, to_inset.bottom))
+                .pl(inset(from_inset.left, to_inset.left))
                 .child(
                     div()
                         .size_full()
@@ -105,14 +117,14 @@ impl Workspace {
         };
         // With animation off, the highlight is simply where focus is.
         let Some(motion) = motion else {
-            return Some(place(to).into_any_element());
+            return Some(place(1.).into_any_element());
         };
         Some(
-            place(to)
+            place(1.)
                 .with_animation(
                     ("highlight-move", self.highlight.moves as usize),
                     Animation::new(motion).with_easing(gpui::ease_in_out),
-                    move |_, t| place(lerp(from, to, t)),
+                    move |_, t| place(t),
                 )
                 .into_any_element(),
         )
