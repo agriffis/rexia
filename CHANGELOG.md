@@ -7,6 +7,8 @@ and rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 
 - In-app updates. Once a day, rexia checks for a newer release and offers it at
@@ -61,6 +63,7 @@ and rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Packages for Debian, Ubuntu, Fedora, openSUSE and Arch Linux, and an AppImage,
   for x86_64 and aarch64, installed with `curl -fsSL https://rexia.app/install.sh | sh`.
 
-[unreleased]: https://github.com/hackrdotsh/rexia/compare/v0.1.1...HEAD
+[unreleased]: https://github.com/hackrdotsh/rexia/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hackrdotsh/rexia/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/hackrdotsh/rexia/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hackrdotsh/rexia/releases/tag/v0.1.0
