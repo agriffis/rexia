@@ -208,8 +208,11 @@ Working:
   translucent, including explicit cells of that same color. Other program colors stay
   opaque, preserving prompts, TUIs, and half-block pictures. Padding and header fills
   follow the same rule; ordinary pane headers follow the pane opacity.
-  The sidebar and toolbar stay opaque. Blur is requested where the compositor exposes
-  a supported protocol; transparency does not guarantee blur.
+  The toolbar stays opaque. Blur is requested where the compositor exposes a supported
+  protocol; transparency does not guarantee blur.
+- The sidebar's surface continues under and between the panes, with no border between
+  the sidebar and the panes. Sidebar opacity (Interface › Sidebar, 100% by default) sets
+  that surface's alpha, and below 100% the window becomes translucent.
 
 - Fade inactive panes mixes content colors toward the terminal background without
   changing background opacity. Half-block pictures (fastfetch logos) keep their colors
@@ -255,7 +258,7 @@ Working:
 - Sidebar tab rows show a close button under the pointer (closing asks first when the tab
   is busy), and a tab's hover card steps aside while its right-click menu is open.
 
-- The sidebar's width: drag its edge beside the panes (8 pixels across the border, with a
+- The sidebar's width: drag its edge beside the panes (8 pixels across the seam, with a
   line in the accent color under the pointer and while dragging) to resize it (180 to 480 pixels; on
   the right side, dragging left widens it). The width is kept in settings when the drag
   ends, so it's remembered across launches, and a double-click on the edge goes back to

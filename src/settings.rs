@@ -456,6 +456,8 @@ pub struct InterfaceSettings {
     pub sidebar: bool,
     /// The sidebar's width in pixels, as dragged.
     pub sidebar_width: f32,
+    /// Alpha of the sidebar's surface, which also lies under the panes, from 0 to 1.
+    pub sidebar_opacity: f32,
     pub toolbar_layout: ToolbarLayout,
     pub toolbar_behavior: ToolbarBehavior,
     /// The side Toggle Toolbar Layout goes back to from Above.
@@ -502,6 +504,7 @@ impl Default for InterfaceSettings {
         Self {
             sidebar: true,
             sidebar_width: 260.,
+            sidebar_opacity: 1.,
             toolbar_layout: ToolbarLayout::Above,
             toolbar_behavior: ToolbarBehavior::Always,
             vertical_side: ToolbarLayout::Left,
@@ -540,15 +543,26 @@ impl InterfaceSettings {
         } else {
             self.inactive_pane_opacity
         };
-        if value.is_finite() {
-            value.clamp(0., 1.)
-        } else {
-            1.
-        }
+        unit_opacity(value)
     }
 
-    pub fn translucent_panes(&self) -> bool {
-        self.pane_opacity(true, true) < 1. || self.pane_opacity(false, true) < 1.
+    pub fn sidebar_opacity(&self) -> f32 {
+        unit_opacity(self.sidebar_opacity)
+    }
+
+    /// Whether anything lets the desktop show through, so the window needs a clear background.
+    pub fn translucent(&self) -> bool {
+        self.pane_opacity(true, true) < 1.
+            || self.pane_opacity(false, true) < 1.
+            || self.sidebar_opacity() < 1.
+    }
+}
+
+fn unit_opacity(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0., 1.)
+    } else {
+        1.
     }
 }
 

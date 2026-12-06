@@ -93,6 +93,11 @@ const NAMES: &[(&str, &str, &str)] = &[
     ),
     ("interface.sidebar_width", "sidebar-width", "Sidebar width"),
     (
+        "interface.sidebar_opacity",
+        "sidebar-opacity",
+        "Sidebar opacity",
+    ),
+    (
         "interface.tabs_fill",
         "tabs-fill",
         "Tabs fill available space",
@@ -542,7 +547,9 @@ pub fn number_range(path: &str) -> Option<(f64, f64, f64)> {
         "interface.sidebar_width" => (180., 480., 10.),
         "interface.tab_icons" => (0., 5., 1.),
         "interface.highlight_opacity" => (0.2, 1., 0.1),
-        "interface.active_pane_opacity" | "interface.inactive_pane_opacity" => (0., 1., 0.05),
+        "interface.active_pane_opacity"
+        | "interface.inactive_pane_opacity"
+        | "interface.sidebar_opacity" => (0., 1., 0.05),
         "terminal.font_size" => (6., 72., 1.),
         "terminal.font_weight" => (100., 900., 100.),
         "terminal.line_height" => (0.8, 2., 0.05),
@@ -597,12 +604,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pane_opacity_validates_persists_and_resets() {
+    fn opacity_validates_persists_and_resets() {
         let defaults = Settings::default();
-        assert!(!defaults.interface.translucent_panes());
+        assert!(!defaults.interface.translucent());
         for path in [
             "interface.active_pane_opacity",
             "interface.inactive_pane_opacity",
+            "interface.sidebar_opacity",
         ] {
             for bad in [-0.1, 1.1] {
                 assert!(set(&defaults, path, json!(bad)).is_err());
@@ -629,6 +637,14 @@ mod tests {
         assert_eq!(settings.pane_opacity(false, false), 0.25);
         settings.active_pane_opacity = f32::NAN;
         assert_eq!(settings.pane_opacity(true, true), 1.);
+
+        let mut settings = Settings::default().interface;
+        settings.sidebar_opacity = 0.6;
+        assert_eq!(settings.sidebar_opacity(), 0.6);
+        assert!(settings.translucent());
+        settings.sidebar_opacity = f32::INFINITY;
+        assert_eq!(settings.sidebar_opacity(), 1.);
+        assert!(!settings.translucent());
     }
 
     #[test]

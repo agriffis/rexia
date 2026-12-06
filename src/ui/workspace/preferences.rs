@@ -1501,6 +1501,17 @@ impl Workspace {
                 cx,
             ),
                     self.slider_row(
+                "sidebar-opacity",
+                "Sidebar opacity",
+                "The sidebar's surface also lies under and between the panes.",
+                format!("{:.0}%", i.sidebar_opacity * 100.),
+                Slider::new(i.sidebar_opacity, |s, f| {
+                    s.interface.sidebar_opacity = (f * 20.).round() / 20.
+                }),
+                theme,
+                cx,
+            ),
+                    self.slider_row(
                 "sidebar-text-size",
                 "Sidebar text size",
                 "",

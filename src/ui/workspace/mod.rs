@@ -2000,7 +2000,6 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(theme.background)
                 .text_color(theme.text_muted)
                 .child(tracker)
                 .child(message)
@@ -2289,15 +2288,8 @@ impl Workspace {
                 .top(relative(rect.y as f32))
                 .w(relative(rect.w as f32))
                 .h(relative(rect.h as f32))
-                // The gaps between tiled panes are the sidebar's surface, as in Rex. A border
-                // fills them without covering the pane, so translucent panes stay translucent.
-                .map(|d| {
-                    if pane.floating.is_none() {
-                        d.border(px(gap / 2.)).border_color(theme.sidebar)
-                    } else {
-                        d.p(px(gap / 2.))
-                    }
-                })
+                // The gaps show the sidebar's surface underneath, as in Rex.
+                .p(px(gap / 2.))
                 .child(card);
             let duration = style.duration().unwrap_or_default();
             let curve = motion::easing(style);
@@ -3255,7 +3247,7 @@ impl Render for Workspace {
             .detach();
         }
         self.window_active = window.is_window_active();
-        let translucent = self.settings.interface.translucent_panes();
+        let translucent = self.settings.interface.translucent();
         window.set_background_appearance(if translucent {
             gpui::WindowBackgroundAppearance::Blurred
         } else {
@@ -3333,20 +3325,18 @@ impl Render for Workspace {
                 .flex_col()
                 .flex_none()
                 .w(px(sidebar_width))
-                .h_full()
-                .bg(theme.sidebar)
-                .when(layout == ToolbarLayout::Right, |d| {
-                    d.border_l(theme.border_width)
-                })
-                .when(layout != ToolbarLayout::Right, |d| {
-                    d.border_r(theme.border_width)
-                })
-                .border_color(theme.border);
+                .h_full();
             // A floating toolbar covers the top of the list instead of pushing it down.
             let column = match side_bar {
-                Some(bar) if floats => column
-                    .child(content)
-                    .child(div().absolute().top_0().left_0().right_0().child(bar)),
+                Some(bar) if floats => column.child(content).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bg(self.sidebar_surface(&theme))
+                        .child(bar),
+                ),
                 Some(bar) => column.child(bar).child(content),
                 None => column.child(content),
             };
@@ -3399,8 +3389,14 @@ impl Render for Workspace {
         } else {
             self.render_panes(&model, &theme, cx)
         };
-        let row = div().relative().flex().flex_1().min_h_0();
-        // The sidebar's edge goes over both sides of the border, drawn after the panes so
+        // The sidebar's surface spans the row, so the panes sit on it.
+        let row = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .bg(self.sidebar_surface(&theme));
+        // The sidebar's edge goes over both sides of the seam, drawn after the panes so
         // its pane side can be grabbed too. Not while the sidebar slides.
         let edge = (sidebar.is_some() && slide.is_none())
             .then(|| self.render_sidebar_edge(layout, sidebar_width, cx));

@@ -105,7 +105,7 @@ pub fn open_workspace(
     setup: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>) + 'static,
 ) -> anyhow::Result<gpui::WindowHandle<Workspace>> {
     let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-    let window_background = if settings.interface.translucent_panes() {
+    let window_background = if settings.interface.translucent() {
         gpui::WindowBackgroundAppearance::Blurred
     } else {
         gpui::WindowBackgroundAppearance::Opaque

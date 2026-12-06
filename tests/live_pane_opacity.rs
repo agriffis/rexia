@@ -111,6 +111,8 @@ fn only_backgrounds_follow_pane_and_window_focus() {
     let mut config = common::test_settings(&address, session);
     config.interface.active_pane_opacity = 0.5;
     config.interface.inactive_pane_opacity = 0.25;
+    // The sidebar's surface lies under the panes; clear it to see them over the desktop.
+    config.interface.sidebar_opacity = 0.;
     config.terminal.padding_x = 16.;
     config.terminal.padding_y = 16.;
     let mut h = Harness::open_with_renderer(config, Some(path.clone()), 1100., 700., || {

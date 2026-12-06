@@ -16,6 +16,13 @@ and rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Settings › Notifications › Updates turns the checks off.
 - Check for Updates, Install Update and Report Update Status, as
   `client.update.check`, `client.update.accept` and `client.update.status`.
+- Settings › Interface › Sidebar › Sidebar opacity. Below 100%, the desktop
+  shows through the sidebar.
+
+### Changed
+
+- The sidebar's surface continues under the panes, with no border between the
+  sidebar and the panes.
 
 ### Security
 

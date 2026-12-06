@@ -400,6 +400,13 @@ impl Workspace {
             )
     }
 
+    /// The sidebar's color at its chosen opacity; it lies under the panes too.
+    pub(super) fn sidebar_surface(&self, theme: &Theme) -> gpui::Hsla {
+        theme
+            .sidebar
+            .opacity(self.settings.interface.sidebar_opacity())
+    }
+
     pub(super) fn sidebar_scroll(
         &self,
         id: &'static str,
@@ -407,7 +414,10 @@ impl Workspace {
         theme: &Theme,
         cx: &Context<Self>,
     ) -> AnyElement {
-        // The spacers travel with the rows; the fades stay over the viewport edges.
+        // The spacers travel with the rows; the fades stay over the viewport edges. A fade
+        // only hides rows on an opaque sidebar; on a translucent one it would show as a band.
+        let surface = self.sidebar_surface(theme);
+        let opaque = surface.a >= 1.;
         let fade = |top| {
             div()
                 .absolute()
@@ -416,11 +426,13 @@ impl Workspace {
                 .h(FADE_HEIGHT)
                 .when(top, |d| d.top_0())
                 .when(!top, |d| d.bottom_0())
-                .bg(linear_gradient(
-                    if top { 180. } else { 0. },
-                    linear_color_stop(theme.sidebar, 0.),
-                    linear_color_stop(theme.sidebar.opacity(0.), 1.),
-                ))
+                .when(opaque, |d| {
+                    d.bg(linear_gradient(
+                        if top { 180. } else { 0. },
+                        linear_color_stop(surface, 0.),
+                        linear_color_stop(surface.opacity(0.), 1.),
+                    ))
+                })
         };
         div()
             .relative()
