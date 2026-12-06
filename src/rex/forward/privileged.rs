@@ -167,8 +167,15 @@ mod tests {
             assert_eq!(response, b"b");
             task.abort();
             assert!(task.await.unwrap_err().is_cancelled());
-            // The port is free again. (Connecting to it could reach itself instead.)
-            drop(TcpListener::bind(local).await.unwrap());
+            // The relay let go of its port. Parallel tests can take a freed port for their
+            // own sockets, so when it can't be bound again, check that a connection to it
+            // no longer reaches the upstream, as it would while the relay still listened.
+            if let Err(error) = TcpListener::bind(local).await {
+                assert_eq!(error.kind(), io::ErrorKind::AddrInUse, "{error}");
+                let _ = TcpStream::connect(local).await;
+                let relayed = tokio::time::timeout(Duration::from_millis(200), upstream.accept());
+                assert!(relayed.await.is_err(), "the relay still forwards");
+            }
         })
         .await
         .unwrap();
