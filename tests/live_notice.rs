@@ -4,7 +4,8 @@ mod common;
 use common::{Harness, Sessions, focused_text};
 use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
 use rexia::settings::NoticePosition;
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 const WIDTH: f32 = 1280.;
 const HEIGHT: f32 = 800.;
@@ -206,4 +207,37 @@ fn notices_dismiss_themselves_unless_pointed_at() {
         h.workspace(|ws| ws.notice.is_none()),
         "gone after the pointer leaves"
     );
+}
+
+#[test]
+fn requests_for_closed_panes_stay_quiet() {
+    let Some(address) = common::server() else {
+        return;
+    };
+    let control = common::connect(&address);
+    let sessions = Sessions::create(&control, "rexia-closed-pane-notice");
+    let host = common::connect(&address);
+    let session = &sessions.ids[0];
+    let closed = "block:00000000-0000-7000-8000-000000000000";
+    // A pane that closed before the request arrived: nothing to tell anyone.
+    host.call(
+        "session.focus_block",
+        json!({"session_id": session, "block_id": closed}),
+    );
+    // Requests run in order, so this one's notice means the first has been answered.
+    host.call(
+        "block.event",
+        json!({"session_id": session, "block_id": closed}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while host.snapshot().notices.is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the bad request raised no notice"
+        );
+        let _ = host.wake.recv_timeout(Duration::from_millis(50));
+    }
+    let notices = host.snapshot().notices;
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(!notices[0].contains("not found"), "{notices:?}");
 }

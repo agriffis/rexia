@@ -1056,12 +1056,13 @@ impl Workspace {
         {
             return;
         }
-        let focused = self
-            .model()
-            .view()
-            .and_then(view::View::active_window)
-            .and_then(|w| w.focused_block_id.clone());
-        if focused.as_deref() == Some(block) {
+        let model = self.model();
+        let Some(window) = model.view().and_then(view::View::active_window) else {
+            return;
+        };
+        // The pointer can still be over a pane that has closed since it was drawn.
+        let shown = window.panes().iter().any(|pane| pane.block_id == block);
+        if !shown || window.focused_block_id.as_deref() == Some(block) {
             return;
         }
         // Only ask once per pane until the server answers. This mustn't touch

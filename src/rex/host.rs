@@ -1319,8 +1319,12 @@ impl Host {
                 payload,
                 reply,
             } => {
+                let targets_block = payload.get("block_id").is_some();
                 let result = control.value(&method, payload).await;
                 match (result, reply) {
+                    // The pane closed before the request arrived, so there's nothing left to do.
+                    (Err(error), None)
+                        if targets_block && client::error_code(&error) == Some("not_found") => {}
                     (Ok(value), Some(reply)) => {
                         let _ = reply.send(Ok(value));
                     }

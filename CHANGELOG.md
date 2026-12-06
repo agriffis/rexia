@@ -28,6 +28,8 @@ and rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The gaps along the edges of the pane area are as wide as the gaps between
   panes.
+- Moving the pointer over a pane that just closed no longer shows a "not found
+  in any window" notice with focus follows mouse on.
 
 ### Security
 
