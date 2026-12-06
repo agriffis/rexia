@@ -26,8 +26,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # klang, the self-hosted x86_64 runner, does the x86_64 work.
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner: [self-hosted, Linux, X64]
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -115,7 +116,7 @@ jobs:
             image: ubuntu:22.04
             arch: aarch64
             package: "*.AppImage"
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || fromJSON('["self-hosted", "Linux", "X64"]') }}
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
@@ -137,12 +138,20 @@ jobs:
     name: Publish
     if: github.ref_type == 'tag'
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    # A fresh container, so the signing key and tools don't stay on the runner.
+    container: ubuntu:24.04
     # The signing key is a secret of the release environment, which only v* tags reach.
     environment: release
     permissions:
       contents: write
     steps:
+      - name: Install tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates gh minisign
+
       - uses: actions/download-artifact@v8
         with:
           pattern: packages-*
@@ -161,7 +170,6 @@ jobs:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           TAG: ${{ github.ref_name }}
         run: |
-          sudo apt-get install -y --no-install-recommends minisign
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
